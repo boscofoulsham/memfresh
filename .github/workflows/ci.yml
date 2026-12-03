@@ -1,0 +1,39 @@
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - name: Smoke test the packed artefact
+        run: |
+          set -euo pipefail
+          tarball="$(npm pack --silent)"
+          prefix="$(mktemp -d)"
+          npm install --global --prefix "$prefix" "./$tarball"
+          export PATH="$prefix/bin:$PATH"
+          memfresh --version
+          memfresh --help
+          demo="$(mktemp -d)"
+          bash "$prefix/lib/node_modules/memfresh/examples/make-demo.sh" "$demo" clean
+          memfresh --root "$demo/repo" --no-user --ci
+          bash "$prefix/lib/node_modules/memfresh/examples/make-demo.sh" "$demo/dirty" dirty
+          if memfresh --root "$demo/dirty/repo" --claude-memory-dir "$demo/dirty/memory" --no-user --ci; then
+            echo "expected findings on the dirty demo" >&2
+            exit 1
+          fi

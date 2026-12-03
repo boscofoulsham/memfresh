@@ -1,0 +1,21 @@
+{
+  "name": "memfresh",
+  "version": "0.1.0",
+  "description": "Check coding agents' memory and instruction files (CLAUDE.md, AGENTS.md, auto-memory, Cursor rules) for stale facts, contradictions, duplicates and silent truncation.",
+  "type": "module",
+  "bin": { "memfresh": "bin/memfresh.js" },
+  "files": ["bin", "src", "examples/make-demo.sh", "README.md", "LICENSE", "CHANGELOG.md"],
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "lint": "eslint .",
+    "test": "node --test \"test/*.test.js\"",
+    "coverage": "node --test --experimental-test-coverage \"test/*.test.js\""
+  },
+  "keywords": ["claude-code", "claude-md", "agents-md", "codex", "cursor-rules", "ai-agents", "memory", "linter", "ci"],
+  "repository": { "type": "git", "url": "git+https://github.com/boscofoulsham/memfresh.git" },
+  "homepage": "https://github.com/boscofoulsham/memfresh",
+  "bugs": { "url": "https://github.com/boscofoulsham/memfresh/issues" },
+  "author": "Bosco Foulsham",
+  "license": "MIT",
+  "devDependencies": { "eslint": "^10.0.0" }
+}
