@@ -13,6 +13,8 @@ const NEG = String.raw`(?:not|never|no|than|over|instead of|rather than|don'?t u
 const PM_LIST = ['npm', 'pnpm', 'yarn', 'bun'];
 const SCOPE_WORDS = /\b(frontend|front-end|backend|back-end|api|server|client|web|ui|e2e|end-to-end|integration|unit|mobile|cli|docs|legacy)\b/gi;
 const LANG_WORDS = /\b(python|javascript|typescript|js|ts|rust|go|golang|java|kotlin|swift|ruby|php|css|html|c\+\+|c#)\b/gi;
+// "go" is also a verb ("where things go"): only the capitalised language name counts.
+const isGoVerb = (m, plain) => m[1] === 'go' || (m[1] === 'Go' && /^\s+(?:to|through|back|ahead|here|there|into|over|on|and|for)\b/i.test(plain.slice(m.index + 2)));
 const SKIP_CONTEXT = /\b(migrat\w*|switch\w*|moving|used to|previously|formerly|deprecated|no longer|dropp\w*|eol|end of life|legacy|was|were)\b/i;
 
 // File kinds and tools that make a rule specific to some files ("Makefiles use tabs", "YAML uses 2
@@ -27,7 +29,7 @@ const SUBJECT_NOUN = '(?:app|apps|package|packages|service|services|worker|worke
 function qualifierOf(line) {
   const words = new Set();
   const plain = blankSpans(line).replace(/\b[\w-]+\.js\b/gi, ' ');
-  for (const m of plain.matchAll(LANG_WORDS)) words.add(m[1].toLowerCase().replace('golang', 'go').replace(/^js$/, 'javascript').replace(/^ts$/, 'typescript'));
+  for (const m of plain.matchAll(LANG_WORDS)) if (!isGoVerb(m, plain)) words.add(m[1].toLowerCase().replace('golang', 'go').replace(/^js$/, 'javascript').replace(/^ts$/, 'typescript'));
   for (const m of plain.matchAll(SCOPE_WORDS)) words.add(m[1].toLowerCase());
   for (const m of plain.matchAll(KIND_WORDS)) words.add(`kind:${m[1].toLowerCase().replace(/^(gnu)?makefiles?$/, 'makefile').replace(/^yml$/, 'yaml').replace(/s$/, '')}`);
   const spans = codeSpans(line);
@@ -166,10 +168,12 @@ function pmClaims(line) {
   return pos.size === 1 ? [{ value: [...pos][0] }] : [];
 }
 
-const JS_RUNNERS = ['jest', 'vitest', 'mocha', 'node:test'];
+const JS_RUNNERS = ['jest', 'vitest', 'mocha', 'node:test', 'karma'];
 const PY_RUNNERS = ['pytest', 'unittest'];
-const RUN_RE = /(?:(?:npx|pnpm exec|pnpm dlx|yarn|bunx|npm exec --)\s+|^\s*(?:[$>]\s+)?|`)(jest|vitest|mocha|pytest)(?![\w-]|\.\w)/gi;
-const RUN_PROSE = /\b(?:use|using|uses|run|runs|test runner(?: is|:)?|testing framework(?: is|:)?|tests? (?:with|using|via)|tests? (?:are|is) (?:written|run) (?:in|with|using))\s+(?:the\s+)?`?(jest|vitest|mocha|pytest|unittest|node:test)(?![\w-]|\.\w)/gi;
+const RUN_RE = /(?:(?:npx|pnpm exec|pnpm dlx|yarn|bunx|npm exec --)\s+|^\s*(?:[$>]\s+)?|`)(jest|vitest|mocha|pytest|karma|jasmine)(?![\w-]|\.\w)/gi;
+const RUN_PROSE = /\b(?:use|using|uses|run|runs|test runner(?: is|:)?|testing framework(?: is|:)?|tests? (?:with|using|via)|tests? (?:are|is) (?:written|run) (?:in|with|using))\s+(?:the\s+)?`?(jest|vitest|mocha|pytest|unittest|node:test|karma|jasmine)(?![\w-]|\.\w)/gi;
+// "Unit tests (Karma + Jasmine)", as written in tables
+const RUN_PAREN = /\btests?\s*\(\s*(?:the\s+)?(jest|vitest|mocha|pytest|unittest|karma|jasmine)\b/gi;
 
 function testClaims(line) {
   if (SKIP_CONTEXT.test(line)) return [];
@@ -177,10 +181,12 @@ function testClaims(line) {
   const neg = new Set();
   const add = (re) => {
     re.lastIndex = 0;
-    for (const m of line.matchAll(re)) (negBefore(line, m.index + (m[0].length - m[1].length)) ? neg : pos).add(m[1].toLowerCase());
+    // Jasmine is the assertion half of Karma + Jasmine: one runner setup, not two claims.
+    for (const m of line.matchAll(re)) (negBefore(line, m.index + (m[0].length - m[1].length)) ? neg : pos).add(m[1].toLowerCase().replace(/^jasmine$/, 'karma'));
   };
   add(RUN_RE);
   add(RUN_PROSE);
+  add(RUN_PAREN);
   if (/\bnode\s+--test\b/.test(line)) pos.add('node:test');
   if (/\bpython3?\s+-m\s+unittest(?![\w-]|\.\w)/.test(line)) pos.add('unittest');
   if (/\bnode:test\b/.test(line)) pos.add('node:test');
@@ -193,12 +199,13 @@ function testClaims(line) {
   return [{ value: v, eco: JS_RUNNERS.includes(v) ? 'js-tests' : 'py-tests' }];
 }
 
+const NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, eight: 8 };
 function indentClaims(line) {
   if (!/\b(indent\w*|format\w*|style|tabs?|spaces?|code)\b/i.test(line)) return [];
   if (SKIP_CONTEXT.test(line)) return [];
   const pos = new Set();
-  for (const m of line.matchAll(/(\d+)[\s-]*spaces?\b/gi)) {
-    if (!negBefore(line, m.index) && /\b(indent\w*|format\w*|style|tabs?)\b/i.test(line)) pos.add(`spaces:${m[1]}`);
+  for (const m of line.matchAll(/\b(\d+|one|two|three|four|five|six|eight)[\s-]*spaces?\b/gi)) {
+    if (!negBefore(line, m.index) && /\b(indent\w*|format\w*|style|tabs?)\b/i.test(line)) pos.add(`spaces:${NUMBER_WORDS[m[1].toLowerCase()] ?? m[1]}`);
   }
   for (const m of line.matchAll(/\btabs?\b/gi)) {
     if (!/\b(indent\w*|spaces?)\b/i.test(line)) continue;
@@ -275,7 +282,11 @@ function alwaysNever(line) {
   const polarity = m[1].toLowerCase() === 'always' ? 'always' : 'never';
   const x = m[2].toLowerCase().replace(/[^a-z0-9:@./\s-]/g, ' ').split(/\s+/).filter((w) => w && !STOP.has(w)).join(' ');
   if (x.split(' ').length < 2 && x.length < 4) return [];
-  return [{ value: x, polarity, topic: 'rule' }];
+  // "Always use default exports for screens" meets "Never use default exports": compare the object
+  // without its trailing "for/in ..." scope. Two different scopes ("tabs for alignment" vs "tabs
+  // for indentation") do not conflict.
+  const sm = /^(.*?)\s+(?:for|in|on|within|inside)\s+(.+)$/.exec(x);
+  return [{ value: sm ? sm[1] : x, polarity, topic: 'rule', forq: sm ? sm[2] : '' }];
 }
 function blankSpansKeep(line) {
   return line.replace(/`/g, '');
@@ -430,15 +441,22 @@ export function checkContradictions(ctx) {
       const raw = src.lines[i];
       const inFence = src.fence[i];
       if (inFence && /^ {0,3}[`~]{3,}/.test(raw)) continue;
-      const line = raw.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '');
-      if (!line.trim() || /^\s*(#|\||>)/.test(line) && !/^\s*>\s*\S/.test(line)) continue;
+      let line = raw.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '');
+      // Table rows ("| Unit tests (Karma + Jasmine) | `npm test` |") are read for test runners only.
+      const tableRow = /^\s*\|/.test(line) && !/^\s*\|[\s:|-]*$/.test(line);
+      if (tableRow) line = line.replace(/^\s*\||\|\s*$/g, '').split('|').join('; ');
+      if (!line.trim() || (!tableRow && /^\s*(#|\||>)/.test(line) && !/^\s*>\s*\S/.test(line))) continue;
       // Compound lines are judged clause by clause ("Unit tests use Vitest; they sit in `app/x.ts`").
       for (const clause of clausesOf(line)) {
         const lineQual = mergeQuals(qualifierOf(clause), headings[i], ruleQual);
         for (const det of LINE_DETECTORS) {
           if (inFence && !det.fenceOk) continue;
+          if (tableRow && det.id !== 'test-runner') continue;
           for (const claim of det.fn(clause)) {
-            const qual = [claim.eco, lineQual].filter(Boolean).join(';');
+            // "Python 3.9+ (`requires-python` in libs/core/pyproject.toml)": a path that only says where
+            // the version comes from does not make the claim about that path.
+            const dq = det.id === 'node-version' || det.id === 'python-version' ? lineQual.split(',').filter((w) => !w.startsWith('path:')).join(',') : lineQual;
+            const qual = [claim.eco, dq].filter(Boolean).join(';');
             const key = [det.id, claim.topic || '', group, scopeKey, qual, det.id === 'always-never' ? claim.value : ''].join('\u0000');
             if (!topics.has(key)) topics.set(key, []);
             topics.get(key).push({ ...claim, src, line: i + 1, det, group, qual });
@@ -461,7 +479,11 @@ export function checkContradictions(ctx) {
       return [...m.values()];
     };
     if (det.id === 'always-never') {
-      if (claims.some((c) => c.polarity === 'always') && claims.some((c) => c.polarity === 'never')) conflicting = firstPer(claims, (c) => c.polarity);
+      const pair = [];
+      for (const a of claims.filter((c) => c.polarity === 'always')) {
+        for (const b of claims.filter((c) => c.polarity === 'never')) if (!pair.length && !(a.forq && b.forq && a.forq !== b.forq)) pair.push(a, b);
+      }
+      conflicting = pair.sort((x, y) => claims.indexOf(x) - claims.indexOf(y));
     } else if (det.id === 'node-version' || det.id === 'python-version') {
       const ev = evidenceFor(ctx, group);
       const evs = det.id === 'node-version' ? ev.node : ev.python;

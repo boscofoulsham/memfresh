@@ -173,7 +173,7 @@ export function normalise(line) {
  * The returned Map is line number -> Set of ids (null = all). `map.fileIds` is the file-wide entry:
  * undefined (none), null (all checks) or a Set of ids.
  */
-export function ignoreDirectives(lines) {
+export function ignoreDirectives(lines, fence = []) {
   /** @type {Map<number, Set<string> | null> & { fileIds?: Set<string> | null }} */
   const map = new Map();
   const add = (line, ids) => {
@@ -182,11 +182,15 @@ export function ignoreDirectives(lines) {
     if (!ids) map.set(line, null);
     else map.set(line, new Set([...(prev ?? []), ...ids]));
   };
+  map.mentioned = new Set();
   lines.forEach((l, i) => {
+    // a directive shown inside a code fence is an example, not an instruction
+    if (fence[i]) return;
     const re = /<!--\s*memfresh-ignore(-next-line|-file)?\s*([\w,\s-]*?)\s*-->/g;
     let m;
     while ((m = re.exec(l))) {
       const ids = m[2] ? m[2].split(/[\s,]+/).filter(Boolean) : null;
+      for (const id of ids || []) map.mentioned.add(id);
       if (m[1] === '-file') {
         if (map.fileIds === null) continue;
         map.fileIds = ids ? new Set([...(map.fileIds ?? []), ...ids]) : null;

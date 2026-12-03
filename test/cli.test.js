@@ -42,7 +42,7 @@ test('e2e: dirty demo reports every planted problem, exit 0 without --ci', () =>
     "exceeds Codex's 32.0 KiB project AGENTS.md limit",
   ]) assert.ok(out.includes(needle), `missing: ${needle}\n${out}`);
   assert.doesNotMatch(out, /\u001b/);
-  assert.match(out, /\d+ findings: 3 errors, 5 warnings, 4 info\n?$/);
+  assert.match(out, /\d+ findings: 2 errors, 6 warnings, 4 info\n?$/);
 });
 
 test('e2e: exit codes with --ci and --fail-on', () => {

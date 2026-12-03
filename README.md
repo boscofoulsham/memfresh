@@ -37,7 +37,7 @@ CLAUDE.md
         fix: Re-read it against the code and update anything that has drifted.
      7  error  missing-script    `npm run lint:fix` refers to a script that is not in package.json
         fix: package.json has: lint. Use one of those or remove the line.
-    11  error  stale-reference   `src/legacy/auth.ts` was renamed to `src/auth/login.ts` in f49c6ea (2025-04-02)
+    11  warn   stale-reference   `src/legacy/auth.ts` was renamed to `src/auth/login.ts` in f49c6ea (2025-04-02)
         fix: Replace the reference with `src/auth/login.ts`.
     21  warn   contradiction     conflicting Node version: node 18 (CLAUDE.md:21) (engines.node >=20 in package.json)
         fix: Decide which is right, then update every file to say the same thing (ideally keep it in one file and import it).
@@ -50,7 +50,7 @@ services/billing/AGENTS.md
    316  warn   budget            34.6 KiB file exceeds Codex's 32.0 KiB project AGENTS.md limit (documented default) for sessions started in services/billing: Codex truncates it at 31.8 KiB, about line 316, so everything after that is never loaded
         fix: Shorten it, split instructions across nested directories, or raise project_doc_max_bytes in ~/.codex/config.toml.
 
-12 findings: 3 errors, 5 warnings, 4 info
+12 findings: 2 errors, 6 warnings, 4 info
 ```
 
 A demo with consistent files produces nothing (build it first with `bash examples/make-demo.sh /tmp/memfresh-demo-clean clean`):
@@ -139,7 +139,7 @@ Colour is used only when stdout is a terminal; `NO_COLOR` turns it off, `FORCE_C
 | id | severity | what it finds |
 | --- | --- | --- |
 | `missing-path` | warn | A backticked or obvious relative path (or link target) that does not exist. Also `globs`/`paths` frontmatter that matches no file. |
-| `stale-reference` | error | A missing path that git history shows was deleted or renamed, with the commit and the new path when it was renamed (files and directories, followed through repeated renames). |
+| `stale-reference` | warn (info for history notes) | A missing path that git history shows was deleted or renamed, with the commit and the new path when it was renamed (files and directories, followed through repeated renames). |
 | `missing-script` | error / info | `npm run X` / `pnpm run X` / `bun run X` where X is not in package.json (nearest package.json, root, `cd dir &&`, and workspace packages), `make X` with no such target (pattern and catch-all rules and includes are honoured), `just X` with no such recipe: error. Bare `pnpm X` / `yarn X` / `yarn run X` that could be a dependency binary, or a script that exists only in another package.json: info. |
 | `contradiction` | warn (info across user and project scope) | Package manager (also against the lockfile and `packageManager`), test runner, indentation, quote style, formatter (also against what is configured), Node and Python versions (also against `.nvmrc`, `engines`, `.tool-versions`, `pyproject.toml`), and `always X` against `never X`. Both locations are reported. |
 | `duplicate` | info | The same instruction (normalised, similarity 0.9 or more) in different files. |
@@ -185,7 +185,7 @@ Everything has a default. Optionally put a `.memfresh.json` in the project root 
 }
 ```
 
-- `ignore` entries are a check id, or `id:path` where `path` is a substring of the file path or a path glob (anything with `*`, `?`, `[` or `{`; a pattern without a slash matches at any depth), for example `"missing-path:docs/**"` or `"contradiction:**/CLAUDE.md"`. `*` as the id matches every check.
+- `ignore` entries are a check id, or `id:path` where `path` is a substring of the file path or a path glob (anything with `*`, `?`, `[` or `{`; a pattern without a slash matches at any depth), for example `"missing-path:docs/**"` or `"contradiction:**/CLAUDE.md"`. `*` as the id matches every check. A path rule applies to either location of a two-location finding. An unknown check id in `ignore` is an error that lists the valid ids; an unknown id in a comment directive is reported as a note (directives inside code fences are examples and are ignored).
 - `limits` take the same keys as `--limit` (`off` disables one). Unknown keys are an error rather than silently ignored.
 - Silence one line in a file with `<!-- memfresh-ignore -->` on it. A comment that stands alone on its line also covers the line below it, and `<!-- memfresh-ignore-next-line -->` always does. Add check ids to limit it (`<!-- memfresh-ignore missing-path, duplicate -->`).
 - Silence a whole file with `<!-- memfresh-ignore-file -->`, or `<!-- memfresh-ignore-file contradiction -->` for chosen checks.
@@ -193,11 +193,13 @@ Everything has a default. Optionally put a `.memfresh.json` in the project root 
 
 ### Severity policy
 
-`error` is reserved for near-certain problems: a missing `npm run` script, a missing `make` target in a Makefile memfresh could parse completely, a missing `just` recipe, an `@import` written as an explicit path (or at the start of a line) that does not exist, a MEMORY.md that Claude Code truncates (or a file over its 4 MiB limit), a later Codex AGENTS.md that gets no budget, provider-prefixed secrets and private keys, and a path that git history shows was deleted or renamed. Everything that depends on reading English (contradictions, path mentions in prose, duplicates, scoping) is `warn` or `info`. `--ci` fails on errors only; use `--fail-on warn` if you want warnings to fail too.
+`error` is reserved for near-certain problems: a missing `npm run` script, a missing `make` target in a Makefile memfresh could parse completely, a missing `just` recipe, an `@import` written as an explicit path (or at the start of a line) that does not exist, a MEMORY.md that Claude Code truncates (or a file over its 4 MiB limit), a later Codex AGENTS.md that gets no budget, and provider-prefixed secrets and private keys. Everything that depends on reading English is `warn` or `info`: contradictions, path mentions in prose (including a path that git history shows was deleted or renamed, because the line may be a note about that very rename: `stale-reference` is a warning), duplicates and scoping. `--ci` fails on errors only; use `--fail-on warn` if you want warnings to fail too.
+
+A line that reads as history (it names the rename target, or says moved, renamed, formerly, previously, used to, was, split, old, legacy, or carries a year) is downgraded to `info` for a stale or missing path rather than reported as a live reference. An "exists in N other packages" match (a monorepo conversion) is checked first and also gives `info`.
 
 ## Measured false-positive rate and recall
 
-Four corpora of realistic, correct projects, all invented. They were written by me (two sets) and by two independent reviewers; the reviewers' files were used to find and fix false positives, so these numbers are a measure of the fixes, not of unseen repositories. Run with `memfresh --no-user` through the real CLI:
+Five corpora of realistic, correct projects, all invented. They were written by me (two sets) and by three independent reviewers; the reviewers' files were used to find and fix false positives, so these numbers are a measure of the fixes, not of unseen repositories. Run with `memfresh --no-user` through the real CLI:
 
 | corpus | projects | errors | warnings | info |
 | --- | --- | --- | --- | --- |
@@ -205,11 +207,12 @@ Four corpora of realistic, correct projects, all invented. They were written by 
 | mine, round 3 (Nx, Bazel, Unity C#, Flutter/Dart, Swift package, Haskell stack, Julia, R package, Ruby gem, Zig), written before running the tool and not adjusted | 10 | 0 | 0 | 0 |
 | reviewer 2 | 18 | 0 | 0 | 3 |
 | reviewer 3 | 16 | 0 | 0 | 3 |
-| **all** | **59** | **0** | **0** | **7** |
+| reviewer 4 (Nuxt, Angular, NestJS, Hugo, Bevy, Home Assistant, VS Code extension and others) | 20 | 0 | 0 | 6 |
+| **all** | **79** | **0** | **0** | **13** |
 
-Recall on the 23 problems the round-3 reviewer planted in his 16 projects (stale and renamed paths, missing scripts and targets, contradictions, truncated MEMORY.md, secrets, an over-budget AGENTS.md, a broken import, a typo path, a dead glob): **23 of 23 at warn or error** (the last miss, an always/never contradiction between a rule file titled `# Java` and a general line, was fixed by treating a lone title heading as a title rather than a scope). Expect lower recall on problems phrased in ways nobody has planted yet: the contradiction detectors only see wording they know. Two of the planted-set extras are real: warnings for topic files linked from an over-long MEMORY.md that do not exist.
+Recall on planted problems: **23 of 23** in the round-3 reviewer's set and **20 of 20** in the round-4 reviewer's set, both at warn or error. In round 4 the first run of that set, before the round-4 fixes, found 16 of 20: the misses were number words ("Two-space indentation"), a Karma/Jasmine versus Jest clash, a backticked path wrongly scoping a version line, and an always/never rule with a trailing "for screens"; a fifth, the verb "go" in a heading being read as the Go language, surfaced while fixing them. All five are fixed, so the 20 of 20 is again a measure of the fixes, not of unseen repositories. Expect lower recall on problems phrased in ways nobody has planted yet: the contradiction detectors only see wording they know. Two of the planted-set extras in round 3 are real: warnings for topic files linked from an over-long MEMORY.md that do not exist.
 
-The test suite re-runs all four corpora and the planted set on every `npm test` (`test/corpus*.test.js`).
+The test suite re-runs all five corpora and the planted sets on every `npm test` (`test/corpus*.test.js`).
 
 ## How it works
 

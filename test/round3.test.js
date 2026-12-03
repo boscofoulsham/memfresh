@@ -217,16 +217,16 @@ test('gate: --ci and the generated workflow fail on errors only by default', () 
   assert.equal(run(['--root', warnOnly, '--no-user', '--ci', '--fail-on', 'warn']).code, 1);
 });
 
-test('gate: a path that git history shows was deleted or renamed is an error; heuristics are not', () => {
+test('gate: heuristic checks never reach error severity, history-based ones included', () => {
   const d = project({ 'src/old.js': 'x\n', 'CLAUDE.md': 'See `src/old.js` for the entry point.\n' });
   gitInit(d);
   commit(d, 'one');
   fs.renameSync(path.join(d, 'src/old.js'), path.join(d, 'src/new.js'));
   commit(d, 'rename');
   const f = ids(check(d).findings, 'stale-reference');
-  assert.equal(f[0].severity, 'error');
-  assert.equal(run(['--root', d, '--no-user', '--ci']).code, 1);
-  // the heuristic checks never reach error severity
+  assert.equal(f[0].severity, 'warn');
+  assert.equal(run(['--root', d, '--no-user', '--ci']).code, 0);
+  assert.equal(run(['--root', d, '--no-user', '--ci', '--fail-on', 'warn']).code, 1);
   const h = repo({ 'CLAUDE.md': '- Use tabs for indentation.\n- Use Node 18.\n- See `nowhere/x.ts`.\n', 'AGENTS.md': '- Use 2 spaces for indentation.\n', '.nvmrc': '22\n', 'a.txt': '' });
   for (const x of check(h).findings) assert.notEqual(x.severity, 'error', x.message);
 });

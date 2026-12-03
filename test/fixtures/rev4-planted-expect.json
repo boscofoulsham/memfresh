@@ -1,0 +1,182 @@
+[
+ {
+  "id": "P1",
+  "project": "next_commerce",
+  "file": "CLAUDE.md",
+  "ids": [
+   "stale-reference"
+  ],
+  "desc": "deleted file referenced as current"
+ },
+ {
+  "id": "P2",
+  "project": "nest_api",
+  "file": "CLAUDE.md",
+  "ids": [
+   "missing-script"
+  ],
+  "desc": "npm run test:integration missing"
+ },
+ {
+  "id": "P3",
+  "project": "nuxt_app",
+  "file": null,
+  "ids": [
+   "contradiction"
+  ],
+  "desc": "two-space vs 4 spaces"
+ },
+ {
+  "id": "P4",
+  "project": "angular_app",
+  "file": null,
+  "ids": [
+   "contradiction"
+  ],
+  "desc": "Karma/Jasmine vs Jest"
+ },
+ {
+  "id": "P5",
+  "project": "hugo_site",
+  "file": "AGENTS.md",
+  "ids": [
+   "missing-script"
+  ],
+  "desc": "make deploy-preview missing"
+ },
+ {
+  "id": "P6",
+  "project": "jekyll_blog",
+  "file": "CLAUDE.md",
+  "ids": [
+   "missing-path"
+  ],
+  "desc": "missing _includes/footer-custom.html"
+ },
+ {
+  "id": "P7",
+  "project": "gatsby_site",
+  "file": null,
+  "ids": [
+   "contradiction"
+  ],
+  "desc": "npm vs yarn (yarn.lock)"
+ },
+ {
+  "id": "P8",
+  "project": "strapi_cms",
+  "file": "CLAUDE.md",
+  "ids": [
+   "contradiction"
+  ],
+  "desc": "Node 16 vs engines >=18"
+ },
+ {
+  "id": "P9",
+  "project": "supabase_app",
+  "file": "CLAUDE.local.md",
+  "ids": [
+   "secret-like"
+  ],
+  "desc": "sk_live_ key"
+ },
+ {
+  "id": "P10",
+  "project": "orm_mono",
+  "file": "AGENTS.md",
+  "ids": [
+   "missing-script"
+  ],
+  "desc": "pnpm run test:e2e missing everywhere"
+ },
+ {
+  "id": "P11",
+  "project": "langchain_py",
+  "file": "AGENTS.md",
+  "ids": [
+   "contradiction"
+  ],
+  "desc": "Python 3.8 vs requires-python >=3.9 (libs/core)"
+ },
+ {
+  "id": "P12",
+  "project": "hf_transformers",
+  "file": "CLAUDE.md",
+  "ids": [
+   "missing-script"
+  ],
+  "desc": "make check-docstrings missing"
+ },
+ {
+  "id": "P13",
+  "project": "lightning_style",
+  "file": "AGENTS.md",
+  "ids": [
+   "stale-reference"
+  ],
+  "desc": "progress.py renamed"
+ },
+ {
+  "id": "P14",
+  "project": "ha_integration",
+  "file": "claude-memory:MEMORY.md",
+  "ids": [
+   "budget"
+  ],
+  "desc": "MEMORY.md 260 lines"
+ },
+ {
+  "id": "P15",
+  "project": "godot_game",
+  "file": null,
+  "ids": [
+   "contradiction"
+  ],
+  "desc": "tabs vs 4 spaces"
+ },
+ {
+  "id": "P16",
+  "project": "bevy_game",
+  "file": "CLAUDE.md",
+  "ids": [
+   "broken-import"
+  ],
+  "desc": "missing docs/architecture.md"
+ },
+ {
+  "id": "P17",
+  "project": "kmp_app",
+  "file": "AGENTS.md",
+  "ids": [
+   "budget"
+  ],
+  "desc": "AGENTS.md ~40 KiB"
+ },
+ {
+  "id": "P18",
+  "project": "rn_cli",
+  "file": null,
+  "ids": [
+   "contradiction"
+  ],
+  "desc": "always vs never default exports"
+ },
+ {
+  "id": "P19",
+  "project": "chrome_ext",
+  "file": ".github/copilot-instructions.md",
+  "ids": [
+   "missing-path"
+  ],
+  "desc": "missing popup.css"
+ },
+ {
+  "id": "P20",
+  "project": "vscode_ext",
+  "file": "claude-memory:publishing.md",
+  "ids": [
+   "secret-like"
+  ],
+  "desc": "ghp_ token in topic file"
+ }
+]

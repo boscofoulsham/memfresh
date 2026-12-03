@@ -38,13 +38,17 @@ function contextBases(ctx, src, line) {
     }
   };
   for (const s2 of codeSpans(src.lines[line - 1]).slice(0, 4)) addFrom(s2.text);
-  for (let i = line - 1; i >= 0; i--) {
-    if (src.fence[i]) continue;
-    if (/^#{1,6}\s/.test(src.lines[i])) {
-      addFrom(blankSpans(src.lines[i]) + ' ' + codeSpans(src.lines[i]).map((x) => x.text).join(' '));
-      break;
+  // nearest heading above the line (computed once per file: this runs for every path mention)
+  if (!src.headingAbove) {
+    src.headingAbove = new Int32Array(src.lines.length).fill(-1);
+    let cur = -1;
+    for (let i = 0; i < src.lines.length; i++) {
+      if (!src.fence[i] && /^#{1,6}\s/.test(src.lines[i])) cur = i;
+      src.headingAbove[i] = cur;
     }
   }
+  const h = src.headingAbove[line - 1];
+  if (h >= 0) addFrom(blankSpans(src.lines[h]) + ' ' + codeSpans(src.lines[h]).map((x) => x.text).join(' '));
   return found;
 }
 
@@ -113,6 +117,19 @@ function staleInfo(ctx, src, cand) {
   return null;
 }
 
+/** Other places below the root where the missing path exists (monorepo packages). */
+function elsewhereHits(ctx, cand) {
+  const hits = new Set();
+  if (!(cand.path.includes('/') || path.extname(cand.path))) return hits;
+  const tail = `/${cand.path.replace(/\/$/, '')}`;
+  const dirLike = cand.isDir || !path.extname(cand.path);
+  for (const f of ctx.files) {
+    const i = dirLike ? f.indexOf(`${tail}/`) : f.endsWith(tail) ? f.length - tail.length : -1;
+    if (i > 0) hits.add(dirLike ? f.slice(0, i + tail.length) : f);
+  }
+  return hits;
+}
+
 /**
  * missing-path + stale-reference. Also records referenced, existing paths on `src.referenced`
  * (used by stale-age).
@@ -123,7 +140,7 @@ export function checkPaths(ctx) {
   for (const src of ctx.sources) {
     src.referenced = [];
     if (!checkable(src)) continue;
-    for (const { cand, line } of scanPaths(src)) {
+    for (const { cand, line, history } of scanPaths(src)) {
       const first = cand.path.split('/')[0];
       if (IGNORED_DIRS.has(first) || GENERATED.test(cand.path.split('/').pop())) continue;
       if (cand.isGlob) {
@@ -144,7 +161,7 @@ export function checkPaths(ctx) {
       if (!cand.path.includes('/') && ctx.basenames.has(cand.path.split('/').pop())) continue;
       // A bare directory name (`tests/`) that exists nested somewhere is a generic reference.
       if (cand.isDir && !cand.path.includes('/') && ctx.files.some((f) => f.includes(`/${cand.path}/`))) continue;
-      pending.push({ src, line, cand, glob: false });
+      pending.push({ src, line, cand, glob: false, history });
     }
     // Cursor/Claude rule globs that match nothing. A nested rule's patterns are relative to the
     // directory that holds its .claude/.cursor folder (Claude Code docs, "path-specific rules").
@@ -165,7 +182,11 @@ export function checkPaths(ctx) {
   }
   // gitignored paths are legitimately absent in a fresh clone
   const ignored = ctx.git.ignored(
-    pending.filter((p) => !p.glob).map((p) => ctx.git.rel(path.join(ctx.baseRoot(p.src), p.cand.path))).filter((x) => x && !x.startsWith('..')),
+    pending.filter((p) => !p.glob).flatMap((p) => {
+      const rel = ctx.git.rel(path.join(ctx.baseRoot(p.src), p.cand.path));
+      // a directory-only ignore pattern (`public/`) matches only when the path ends in a slash
+      return p.cand.isDir && rel ? [rel, `${rel}/`] : [rel];
+    }).filter((x) => x && !x.startsWith('..')),
   );
   for (const p of pending) {
     const { src, line, cand } = p;
@@ -175,40 +196,42 @@ export function checkPaths(ctx) {
       continue;
     }
     const rel = ctx.git.rel(path.join(ctx.baseRoot(src), cand.path));
-    if (rel && ignored.has(rel)) continue;
+    if (rel && (ignored.has(rel) || ignored.has(`${rel}/`))) continue;
+    const text = src.lines[line - 1] || '';
+    // Exists below some other directory (typically a monorepo package): probably package-relative.
+    // Checked before history, so a repo that became a monorepo with `git mv` is not told its
+    // "every package has src/index.ts" line is stale.
+    const elsewhere = elsewhereHits(ctx, cand);
+    if (elsewhere.size === 1) {
+      out.push(finding('missing-path', 'info', src, line, `\`${shown}\` does not exist at the repo root, but \`${[...elsewhere][0]}\` does; if this is relative to that package, ignore this`,
+        `Write the full path (\`${[...elsewhere][0]}\`) so it works from any directory.`));
+      continue;
+    }
+    if (elsewhere.size > 1) {
+      out.push(finding('missing-path', 'info', src, line, `\`${shown}\` does not exist at the repo root, but it exists in ${elsewhere.size} other places (for example \`${[...elsewhere].sort()[0]}\`); if this describes every package, ignore this`,
+        'Name the package directory if you mean one of them.'));
+      continue;
+    }
     const st = staleInfo(ctx, src, cand);
     if (st) {
+      // The line already names where the file went: a historical note, not a stale fact.
+      if (st.target) {
+        const tgt = st.target.replace(/\/+$/, '');
+        if (text.includes(tgt)) continue;
+      }
+      const old = p.history;
       const when = `in ${st.hash} (${st.date})`;
-      out.push(finding('stale-reference', 'error', src, line,
+      out.push(finding('stale-reference', old ? 'info' : 'warn', src, line,
         st.kind === 'renamed' ? `\`${shown}\` was renamed to \`${st.target}\` ${when}` : `\`${shown}\` was deleted ${when}`,
         st.kind === 'renamed' ? `Replace the reference with \`${st.target}\`.` : 'Remove the reference or point it at the replacement.'));
       continue;
-    }
-    // Exists below some other directory (typically a monorepo package): probably package-relative.
-    if (cand.path.includes('/') || path.extname(cand.path)) {
-      const tail = `/${cand.path.replace(/\/$/, '')}`;
-      const hits = new Set();
-      for (const f of ctx.files) {
-        const i = cand.isDir || !path.extname(cand.path) ? f.indexOf(`${tail}/`) : f.endsWith(tail) ? f.length - tail.length : -1;
-        if (i > 0) hits.add(cand.isDir || !path.extname(cand.path) ? f.slice(0, i + tail.length) : f);
-      }
-      if (hits.size === 1) {
-        out.push(finding('missing-path', 'info', src, line, `\`${shown}\` does not exist at the repo root, but \`${[...hits][0]}\` does; if this is relative to that package, ignore this`,
-          `Write the full path (\`${[...hits][0]}\`) so it works from any directory.`));
-        continue;
-      }
-      if (hits.size > 1) {
-        out.push(finding('missing-path', 'info', src, line, `\`${shown}\` does not exist at the repo root, but it exists in ${hits.size} other places (for example \`${[...hits].sort()[0]}\`); if this describes every package, ignore this`,
-          'Name the package directory if you mean one of them.'));
-        continue;
-      }
     }
     let fix = 'Update the path or remove the line.';
     if (!cand.path.includes('/') || path.extname(cand.path)) {
       const alts = ctx.basenames.get(cand.path.split('/').pop()) || [];
       if (alts.length === 1) fix = `Did you mean \`${alts[0]}\`?`;
     }
-    out.push(finding('missing-path', 'warn', src, line, `\`${shown}\` does not exist`, fix));
+    out.push(finding('missing-path', p.history ? 'info' : 'warn', src, line, `\`${shown}\` does not exist${p.history ? ' (the line reads as history, so this is only a note)' : ''}`, fix));
   }
   return out;
 }

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { checkBudget } from './checks/budget.js';
-import { runChecks, summarise } from './checks/index.js';
+import { CHECK_IDS, runChecks, summarise } from './checks/index.js';
 import { DEFAULT_CONFIG, buildContext } from './context.js';
 import { computeDiff, diffToJson, renderDiff } from './diff.js';
 import { discover } from './discover.js';
@@ -127,6 +127,12 @@ function validateConfig(j, p) {
   for (const k of ['staleDays', 'staleCommits']) if (k in j && !(isNum(j[k]) && j[k] >= 0)) bad(`"${k}" must be a number >= 0`);
   if ('duplicateThreshold' in j && !(isNum(j.duplicateThreshold) && j.duplicateThreshold > 0 && j.duplicateThreshold <= 1)) bad('"duplicateThreshold" must be a number above 0 and at most 1');
   if ('ignore' in j && !(Array.isArray(j.ignore) && j.ignore.every((x) => typeof x === 'string'))) bad('"ignore" must be an array of strings');
+  if ('ignore' in j) {
+    for (const rule of j.ignore) {
+      const id = rule.split(':')[0];
+      if (id !== '*' && !CHECK_IDS.includes(id)) bad(`"ignore" entry "${rule}" names unknown check id "${id}". Check ids: ${CHECK_IDS.join(', ')}`);
+    }
+  }
   if ('limits' in j) {
     if (typeof j.limits !== 'object' || j.limits === null || Array.isArray(j.limits)) bad('"limits" must be an object');
     for (const [k, v] of Object.entries(j.limits)) if (!(v === null || (isNum(v) && v >= 0))) bad(`limit "${k}" must be a number >= 0 or null`);
@@ -211,12 +217,14 @@ export async function main(argv, io = {}) {
 
     if (command === 'check') {
       const debug = v.debug || env.MEMFRESH_DEBUG;
+      const extraNotes = [];
       const findings = runChecks(ctx, {
         maxImportDepth,
+        onNote: (n) => extraNotes.push(n),
         onInternalError: (e, s) => { if (debug) stderr.write(`memfresh: internal error in ${s ? s.display : 'a check'}:\n${e && e.stack ? e.stack : e}\n`); },
       });
       const summary = summarise(findings);
-      const notes = [...d.notes];
+      const notes = [...d.notes, ...extraNotes];
       if (!d.git.available) notes.push('not a git repository (or git is missing): stale-reference and stale-age were skipped');
       else if (d.git.shallow) notes.push('shallow clone: stale-reference and stale-age only see the history that was fetched');
       if (v.json) out(JSON.stringify(toJson({ version: VERSION, root: d.root, sources: d.sources, findings, summary, notes }), null, 2));

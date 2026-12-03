@@ -26,8 +26,9 @@ function ignoredByConfig(rule, f) {
   if (id !== '*' && id !== f.id) return false;
   if (!rest.length) return true;
   const target = rest.join(':');
-  const file = f.file || '';
-  return /[*?[{]/.test(target) ? globToRegExp(target).test(file) : file.includes(target);
+  const test = (file) => (/[*?[{]/.test(target) ? globToRegExp(target).test(file || '') : (file || '').includes(target));
+  // a two-location finding (a contradiction, a duplicate) is silenced by a rule for either file
+  return test(f.file) || (f.related || []).some((r) => test(r.file));
 }
 
 const CHECKS = [
@@ -83,16 +84,23 @@ function runGuarded(fn, ctx, opts) {
 }
 
 /** Run every check and return sorted, de-ignored findings. */
-export function runChecks(ctx, { maxImportDepth = 4, onInternalError } = {}) {
+export function runChecks(ctx, { maxImportDepth = 4, onInternalError, onNote } = {}) {
   const opts = { maxImportDepth, onInternalError };
   let findings = CHECKS.flatMap((fn) => runGuarded(fn, ctx, opts));
   const directives = new Map(ctx.sources.map((s) => {
     try {
-      return [s.display, ignoreDirectives(s.lines)];
+      return [s.display, ignoreDirectives(s.lines, s.fence)];
     } catch {
       return [s.display, new Map()];
     }
   }));
+  if (onNote) {
+    for (const s of ctx.sources) {
+      const d = directives.get(s.display);
+      const unknown = d && d.mentioned ? [...d.mentioned].filter((id) => !CHECK_IDS.includes(id)) : [];
+      if (unknown.length) onNote(`${s.display}: memfresh-ignore names unknown check id${unknown.length > 1 ? 's' : ''} ${unknown.map((u) => `"${u}"`).join(', ')} (check ids: ${CHECK_IDS.join(', ')}); the directive does nothing for ${unknown.length > 1 ? 'them' : 'it'}`);
+    }
+  }
   // A directive on either side of a two-location finding (a contradiction, a duplicate) silences it.
   const silenced = (file, line, id) => {
     const d = directives.get(file);

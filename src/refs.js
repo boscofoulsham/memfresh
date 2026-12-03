@@ -9,8 +9,16 @@ const NEG_CMD_RE = /\b(never|don'?t|do not|avoid|instead of|deprecated|removed|n
 // For path mentions the net is wider: "there is no `package.json`", "without `x`", "doesn't exist".
 const NEG_RE = /\b(never|don'?t|do not|avoid|instead of|deprecated|removed|no longer|replaced|obsolete|there (?:is|are) no|no|without|not (?:a|an|any|have|use|using|needed|required)|(?:does|did|do|is|are)n'?t|isn'?t|lacks?)\b/i;
 
+/** Inline `<!-- memfresh-ignore ... -->` comments are instructions to memfresh, not content. */
+export const stripDirectives = (line) => line.replace(/<!--\s*memfresh-ignore[^>]*-->/g, ' ');
+
+// A line that talks about the past ("renamed from `x`", "was in `x` before the split", "formerly
+// `x`", "in 2024"): its paths are history, not claims about the present.
+const HISTORY_RE = /\b(moved|renamed|migrated|formerly|previously|used to|was|were|split|merged|old|legacy|(?:19|20)\d\d)\b/i;
+export const lineIsHistory = (line) => HISTORY_RE.test(blankSpans(stripDirectives(line)));
+
 export function lineIsGuarded(line) {
-  const t = blankSpans(line);
+  const t = blankSpans(stripDirectives(line));
   return EXAMPLE_RE.test(t) || CREATE_RE.test(t) || NEG_RE.test(t);
 }
 
@@ -53,7 +61,7 @@ export function pathCandidate(raw, { fromCodeSpan }) {
   const first = segs[0];
   const ext = extOf(last);
   if (segs.length > 1 && first.includes('.') && !first.startsWith('.') && TLDS.has(first.split('.').pop().toLowerCase())) return null;
-  if (!segs.every((s) => /^[\w.@+{},*?-]+$/.test(s))) return null;
+  if (!segs.every((s) => /^[\p{L}\p{N}_.@+{},*?-]+$/u.test(s))) return null;
   const hasKnownExt = KNOWN_EXT.has(ext);
   if (segs.length === 1) {
     if (isGlob) return hasKnownExt ? { path: bare, isDir: false, isGlob: true, explicitRel } : null;
@@ -74,14 +82,15 @@ export function scanPaths(src) {
   const out = [];
   for (let i = src.bodyStart; i < src.lines.length; i++) {
     if (src.fence[i]) continue;
-    const line = src.lines[i];
+    const line = stripDirectives(src.lines[i]);
     if (lineIsGuarded(line)) continue;
+    const history = lineIsHistory(line);
     const seen = new Set();
     const push = (raw, fromCodeSpan) => {
       const cand = pathCandidate(raw, { fromCodeSpan });
       if (cand && !seen.has(cand.path + (cand.isDir ? '/' : ''))) {
         seen.add(cand.path + (cand.isDir ? '/' : ''));
-        out.push({ raw, cand, line: i + 1 });
+        out.push({ raw, cand, line: i + 1, history });
       }
     };
     for (const s of codeSpans(line)) push(s.text, true);
@@ -186,7 +195,7 @@ export function commandsInCode(text) {
 export function scanCommands(src) {
   const out = [];
   for (let i = src.bodyStart; i < src.lines.length; i++) {
-    const line = src.lines[i];
+    const line = stripDirectives(src.lines[i]);
     if (EXAMPLE_RE.test(blankSpans(line)) && !src.fence[i]) continue;
     if (NEG_CMD_RE.test(blankSpans(line)) && !src.fence[i]) continue;
     if (src.fence[i]) {
