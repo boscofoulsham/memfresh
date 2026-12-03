@@ -1,7 +1,8 @@
 import path from 'node:path';
 import { COMMON_DIRS, scanPaths } from '../refs.js';
 import { finding } from '../context.js';
-import { IGNORED_DIRS, exists, globMatchesAny, isDir, posix } from '../util.js';
+import { splitPatterns } from '../glob.js';
+import { IGNORED_DIRS, KNOWN_EXT, extOf, exists, globMatchesAny, isDir, posix } from '../util.js';
 import { blankSpans, codeSpans } from '../text.js';
 
 const GENERATED = /^(\.env(\..*)?|.*\.log|.*\.tmp)$/;
@@ -138,6 +139,8 @@ export function checkPaths(ctx) {
         continue;
       }
       if (!anchored(ctx, src, cand, line)) continue;
+      // `.test.ts`, `.module.css`, `.native.tsx`: file-suffix naming conventions, not files.
+      if (/^(?:\.[A-Za-z0-9_-]+)+$/.test(cand.path) && KNOWN_EXT.has(extOf(cand.path))) continue;
       if (!cand.path.includes('/') && ctx.basenames.has(cand.path.split('/').pop())) continue;
       // A bare directory name (`tests/`) that exists nested somewhere is a generic reference.
       if (cand.isDir && !cand.path.includes('/') && ctx.files.some((f) => f.includes(`/${cand.path}/`))) continue;
@@ -147,8 +150,8 @@ export function checkPaths(ctx) {
     // directory that holds its .claude/.cursor folder (Claude Code docs, "path-specific rules").
     // Root-relative matching is accepted too, so this never claims a miss the tool would not.
     const key = src.frontmatter.globs ? 'globs' : 'paths';
-    const globs = [].concat(src.frontmatter[key] || []).filter((g) => typeof g === 'string' && g)
-      .flatMap((x) => x.split(',').map((y) => y.trim()).filter(Boolean));
+    const globs = splitPatterns([].concat(src.frontmatter[key] || []).filter((g) => typeof g === 'string' && g))
+      .filter((g) => !g.startsWith('!'));
     const baseDir = ruleBase(src);
     const scoped = baseDir ? ctx.files.filter((f) => f.startsWith(`${baseDir}/`)).map((f) => f.slice(baseDir.length + 1)) : ctx.files;
     const missing = globs.filter((g) => ctx.files.length && !globMatchesAny(g, scoped) && !globMatchesAny(g, ctx.files));
@@ -192,6 +195,11 @@ export function checkPaths(ctx) {
       if (hits.size === 1) {
         out.push(finding('missing-path', 'info', src, line, `\`${shown}\` does not exist at the repo root, but \`${[...hits][0]}\` does; if this is relative to that package, ignore this`,
           `Write the full path (\`${[...hits][0]}\`) so it works from any directory.`));
+        continue;
+      }
+      if (hits.size > 1) {
+        out.push(finding('missing-path', 'info', src, line, `\`${shown}\` does not exist at the repo root, but it exists in ${hits.size} other places (for example \`${[...hits].sort()[0]}\`); if this describes every package, ignore this`,
+          'Name the package directory if you mean one of them.'));
         continue;
       }
     }

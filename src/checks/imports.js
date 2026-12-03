@@ -10,6 +10,12 @@ export function checkImports(ctx, maxDepth) {
       const shown = imp.resolved.startsWith(ctx.root) ? posix(path.relative(ctx.root, imp.resolved)) : imp.resolved;
       if (imp.status === 'missing') {
         const clear = /^(\.{1,2}\/|~\/|\/)/.test(imp.raw.slice(1)) || imp.atLineStart;
+        // `@/lib` in the middle of a sentence is almost always a bundler path alias (Next.js, Vite).
+        if (/^@\/[\w-]+(?:\/[\w-]+)*$/.test(imp.raw) && !imp.atLineStart) {
+          out.push(finding('broken-import', 'info', src, imp.line, `\`${imp.raw}\` looks like a path alias, but Claude Code reads \`@path\` as an import and would look for ${shown}`,
+            `Put it in backticks (\`${imp.raw}\`) so it is not treated as an import.`));
+          continue;
+        }
         out.push(finding('broken-import', clear ? 'error' : 'warn', src, imp.line, `import \`${imp.raw}\` does not resolve (looked for ${shown})`,
           'Fix the path (relative paths resolve from the importing file) or delete the import.'));
       } else if (imp.status === 'too-deep') {

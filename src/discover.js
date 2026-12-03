@@ -52,7 +52,8 @@ export function makeSource(abs, o) {
     display: o.display,
     scope: o.scope,
     kind: o.kind,
-    tools: TOOLS[o.kind] || [],
+    // AGENTS.override.md is Codex-only: Claude Code's docs list it (and AGENTS.local.md) as not read.
+    tools: o.kind === 'agents-md' && path.basename(abs) === 'AGENTS.override.md' ? ['Codex'] : TOOLS[o.kind] || [],
     text,
     lines,
     lineCount: lines.length,

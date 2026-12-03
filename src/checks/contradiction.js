@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { blankSpans, codeSpans } from '../text.js';
 import { finding } from '../context.js';
+import { splitPatterns } from '../glob.js';
 import { exists, posix } from '../util.js';
 
 // High precision over recall. Each detector extracts "claims" from instruction lines; claims only
@@ -14,13 +15,39 @@ const SCOPE_WORDS = /\b(frontend|front-end|backend|back-end|api|server|client|we
 const LANG_WORDS = /\b(python|javascript|typescript|js|ts|rust|go|golang|java|kotlin|swift|ruby|php|css|html|c\+\+|c#)\b/gi;
 const SKIP_CONTEXT = /\b(migrat\w*|switch\w*|moving|used to|previously|formerly|deprecated|no longer|dropp\w*|eol|end of life|legacy|was|were)\b/i;
 
-/** Qualifier text for a line: languages + scope words + a backticked path, all lower-cased and sorted. */
+// File kinds and tools that make a rule specific to some files ("Makefiles use tabs", "YAML uses 2
+// spaces", "SQL keywords are upper case"). A rule that names one is scoped and never contradicts a
+// general rule.
+const KIND_WORDS = /\b(makefiles?|gnumakefiles?|dockerfiles?|yaml|yml|toml|json|jsonc|markdown|sql|shell|bash|zsh|sh|ini|xml|csv|proto|protobuf|graphql|terraform|hcl|nix|lua|cmake|gradle|ruby|erb|haml|scss|sass|svelte|vue|jsx|tsx|mdx|rst|tex|html)\b/gi;
+// Words that, in "The X uses Y", name the whole project rather than a part of it.
+const GENERIC_SUBJECT = new Set(['project', 'repo', 'repository', 'codebase', 'code', 'tests', 'test', 'suite', 'monorepo', 'workspace', 'app', 'application', 'package', 'library', 'lib', 'source', 'team', 'we', 'it', 'this', 'that', 'default', 'rule', 'rules', 'build', 'ci', 'style', 'formatter', 'linter', 'repo’s']);
+const SUBJECT_NOUN = '(?:app|apps|package|packages|service|services|worker|workers|module|modules|crate|crates|library|plugin|extension|site|backend|frontend|dashboard|server|client|cli|sdk|api|lambda|function)';
+
+/** Qualifier text for a line: languages, file kinds, scope words, named packages and paths, sorted. */
 function qualifierOf(line) {
   const words = new Set();
   const plain = blankSpans(line).replace(/\b[\w-]+\.js\b/gi, ' ');
   for (const m of plain.matchAll(LANG_WORDS)) words.add(m[1].toLowerCase().replace('golang', 'go').replace(/^js$/, 'javascript').replace(/^ts$/, 'typescript'));
   for (const m of plain.matchAll(SCOPE_WORDS)) words.add(m[1].toLowerCase());
-  for (const s of codeSpans(line)) if (/^[\w.@-]+\/[\w./*@-]*$/.test(s.text)) words.add(`path:${s.text}`);
+  for (const m of plain.matchAll(KIND_WORDS)) words.add(`kind:${m[1].toLowerCase().replace(/^(gnu)?makefiles?$/, 'makefile').replace(/^yml$/, 'yaml').replace(/s$/, '')}`);
+  const spans = codeSpans(line);
+  for (const s of spans) {
+    const t = s.text.trim();
+    if (/^[\w.@-]+\/[\w./*@-]*$/.test(t)) words.add(`path:${t}`);
+    // a bare file name or extension: `Makefile`, `Dockerfile`, `*.sql`, `.yml`
+    else if (/^(?:makefile|dockerfile|gnumakefile|justfile)$/i.test(t)) words.add(`kind:${t.toLowerCase()}`.replace('gnumakefile', 'makefile'));
+    else if (/^\*?\.[a-z0-9]{1,6}$/i.test(t)) words.add(`kind:${t.replace(/^\*?\./, '').toLowerCase()}`);
+    // inside a command: `pnpm -F @acme/worker test`, `yarn workspace web test`, `cd apps/web && ...`
+    for (const m of t.matchAll(/(?:^|\s)(?:-F|--filter|-w|--workspace|--prefix|-C|--cwd|--dir|workspace|cd)[\s=]+(?:\.\/)?([@\w./-]+)/g)) {
+      if (m[1] && m[1] !== '.' && m[1] !== '..') words.add(`pkg:${m[1].replace(/\/+$/, '')}`);
+    }
+    for (const m of t.matchAll(/(?:^|\s)(@[\w-]+\/[\w-]+)(?=\s|$)/g)) words.add(`pkg:${m[1]}`);
+  }
+  // prose subject naming a part of the project: "The worker uses Jest", "the web app runs ..."
+  const subj = new RegExp(`^\\W*(?:the|our)\\s+([\\w-]+)(?:\\s+${SUBJECT_NOUN})?\\s+(?:uses?|runs?|is|are|has|needs|requires|relies|tests?|builds?|keeps?|follows?|must|should)\\b`, 'i').exec(plain.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, ''));
+  if (subj && !GENERIC_SUBJECT.has(subj[1].toLowerCase()) && !/^(?:\d|use|run)/i.test(subj[1])) words.add(`subject:${subj[1].toLowerCase()}`);
+  const noun = new RegExp(`\\b([\\w-]+)\\s+${SUBJECT_NOUN}\\b`, 'i').exec(plain);
+  if (noun && !GENERIC_SUBJECT.has(noun[1].toLowerCase()) && !/^(?:the|our|a|an|this|each|every|all|any|your|that|these|those|per|and|or|of|in|for|to|new|existing|shared|other)$/i.test(noun[1])) words.add(`subject:${noun[1].toLowerCase()}`);
   return [...words].sort().join(',');
 }
 
@@ -40,12 +67,12 @@ function groupOf(src) {
 
 function scopeKeyOf(src) {
   const fm = src.frontmatter || {};
-  const g = [].concat(fm.globs || [], fm.paths || []).flatMap((x) => String(x).split(',')).map((x) => x.trim()).filter(Boolean).sort();
+  const g = splitPatterns([].concat(fm.globs || [], fm.paths || [])).sort();
   return g.join('|');
 }
 
 // ------------------------------------------------------------------ detectors
-const PM_CMD = new RegExp(String.raw`\b(npm|pnpm|yarn|bun)\s+(?:install|i|ci|add|remove|rm|run|test|t|start|dev|build|lint|exec)\b(?![^\n\`]*\s(?:-g|--global)\b)`, 'gi');
+const PM_CMD = new RegExp(String.raw`\b(npm|pnpm|yarn|bun)\s+(install|i|ci|add|remove|rm|run|test|t|start|dev|build|lint|exec)\b(?![^\n\`]*\s(?:-g|--global)\b)(?:\s+([^\s\`]+))?`, 'gi');
 const PM_PROSE = /\b(?:use|using|uses|prefer|package manager(?: is|:)?|managed (?:with|by)|installed? (?:with|using|via)|always use|run with)\s+(?:`)?(npm|pnpm|yarn|bun)\b/gi;
 
 function pmClaims(line) {
@@ -53,7 +80,19 @@ function pmClaims(line) {
   const neg = new Set();
   for (const re of [PM_CMD, PM_PROSE]) {
     re.lastIndex = 0;
-    for (const m of line.matchAll(re)) (negBefore(line, m.index) ? neg : pos).add(m[1].toLowerCase());
+    for (const m of line.matchAll(re)) {
+      // Bun is also a script runtime, test runner and bundler: `bun run scripts/x.ts`, `bun test`,
+      // `bun build` say nothing about the package manager. Only install/add/remove/ci and
+      // `bun run <script-name>` count.
+      if (re === PM_PROSE && m[1].toLowerCase() === 'bun' && /^\s+(?:test|build|x|pm|run\s+[\w./-]+\.\w)/i.test(line.slice(m.index + m[0].length))) continue;
+      if (re === PM_PROSE && m[1].toLowerCase() === 'bun' && /\bbunx?\s+(?:run\s+)?[\w./-]+\.(?:[cm]?[jt]sx?)\b/i.test(line)) continue;
+      if (re === PM_CMD && m[1].toLowerCase() === 'bun') {
+        const verb = m[2].toLowerCase();
+        if (!['install', 'i', 'ci', 'add', 'remove', 'rm', 'run'].includes(verb)) continue;
+        if (verb === 'run' && (!m[3] || /[/\\]|\.[a-z]{1,4}$/i.test(m[3]))) continue;
+      }
+      (negBefore(line, m.index) ? neg : pos).add(m[1].toLowerCase());
+    }
   }
   for (const pm of PM_LIST) {
     for (const m of line.matchAll(new RegExp(`\\b${NEG}\\s+(?:use\\s+|using\\s+)?\`?${pm}\\b`, 'gi'))) {

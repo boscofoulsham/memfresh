@@ -88,43 +88,7 @@ export function walk(root, { maxFiles = 100000, maxDepth = 20 } = {}) {
   return files.sort();
 }
 
-/** Convert a glob (**, *, ?, {a,b}) to a RegExp over posix paths. */
-export function globToRegExp(glob) {
-  let re = '';
-  let i = 0;
-  let braces = 0;
-  while (i < glob.length) {
-    const c = glob[i];
-    if (c === '*') {
-      if (glob[i + 1] === '*') {
-        i += 2;
-        if (glob[i] === '/') {
-          i++;
-          re += '(?:.*/)?';
-        } else re += '.*';
-        continue;
-      }
-      re += '[^/]*';
-    } else if (c === '?') re += '[^/]';
-    else if (c === '{') {
-      braces++;
-      re += '(?:';
-    } else if (c === '}' && braces > 0) {
-      braces--;
-      re += ')';
-    } else if (c === ',' && braces > 0) re += '|';
-    else if ('\\^$.|+()[]'.includes(c)) re += `\\${c}`;
-    else re += c;
-    i++;
-  }
-  return new RegExp(`^${re}$`);
-}
-
-export function globMatchesAny(glob, files) {
-  const g = glob.replace(/^\.\//, '');
-  const re = globToRegExp(g.includes('/') ? g : `**/${g}`);
-  return files.some((f) => re.test(f));
-}
+export { globMatchesAny, globToRegExp } from './glob.js';
 
 export function displayPath(abs, home) {
   if (home && (abs === home || abs.startsWith(home + path.sep))) return `~${posix(abs.slice(home.length))}`;

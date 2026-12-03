@@ -29,6 +29,7 @@ const COMMON = {
   'max-import-depth': { type: 'string' },
   config: { type: 'string' },
   json: { type: 'boolean' },
+  debug: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'V' },
 };
@@ -58,7 +59,7 @@ Global: -h/--help, -V/--version.
 Exit codes: 0 ok; 1 findings at or above --fail-on with --ci; 2 usage or runtime error.`,
   check: `memfresh check [options]
 Options:
-  --root <dir>              project to check (default: current directory)
+  --root <dir>              project to check (default: the git top level of the current directory)
   --user / --no-user        include or skip user scope (default: include whatever exists)
   --claude-memory-dir <dir> Claude Code auto-memory directory (overrides the derived path)
   --json                    machine-readable output (schemaVersion 1)
@@ -67,6 +68,7 @@ Options:
   --limit key=N|off         override a load limit (repeatable; see README)
   --max-import-depth <n>    CLAUDE.md @import depth (default ${DEFAULT_MAX_IMPORT_DEPTH}, from the Claude Code docs)
   --config <file>           JSON config (default: <root>/.memfresh.json if present)
+  --debug                   show stack traces for internal errors (also MEMFRESH_DEBUG=1)
   -h, --help  -V, --version`,
   list: `memfresh list [options]
 Lists every memory/instruction file, who reads it, scope, size, lines, last modified
@@ -207,7 +209,11 @@ export async function main(argv, io = {}) {
     const { ctx, d, maxImportDepth } = setup(command, v, cwd, env);
 
     if (command === 'check') {
-      const findings = runChecks(ctx, { maxImportDepth });
+      const debug = v.debug || env.MEMFRESH_DEBUG;
+      const findings = runChecks(ctx, {
+        maxImportDepth,
+        onInternalError: (e, s) => { if (debug) stderr.write(`memfresh: internal error in ${s ? s.display : 'a check'}:\n${e && e.stack ? e.stack : e}\n`); },
+      });
       const summary = summarise(findings);
       const notes = [...d.notes];
       if (!d.git.available) notes.push('not a git repository (or git is missing): stale-reference and stale-age were skipped');
@@ -264,7 +270,7 @@ export async function main(argv, io = {}) {
       stderr.write(`memfresh: error: ${e.message}\n`);
       return 2;
     }
-    stderr.write(`memfresh: unexpected error: ${e && e.message ? e.message : e}\n${env.MEMFRESH_DEBUG && e && e.stack ? `${e.stack}\n` : 'Set MEMFRESH_DEBUG=1 for a stack trace.\n'}`);
+    stderr.write(`memfresh: unexpected error: ${e && e.message ? e.message : e}\n${(env.MEMFRESH_DEBUG || argv.includes('--debug')) && e && e.stack ? `${e.stack}\n` : 'Run with --debug (or MEMFRESH_DEBUG=1) for a stack trace.\n'}`);
     return 2;
   }
 }

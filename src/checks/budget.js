@@ -17,8 +17,10 @@ export function lineAtByteLimit(src, limit) {
 function codexMaxBytes(ctx) {
   if (ctx.limitOverrides['codex.agents.bytes'] !== undefined) return { value: ctx.limits['codex.agents.bytes'], from: '--limit' };
   // ~/.codex/config.toml `project_doc_max_bytes` (documented at the Codex AGENTS.md guide).
+  // Only the top-level key counts: a value inside a [profiles.x] table applies only when that
+  // profile is selected.
   try {
-    const t = fs.readFileSync(path.join(ctx.codexHome, 'config.toml'), 'utf8');
+    const t = fs.readFileSync(path.join(ctx.codexHome, 'config.toml'), 'utf8').split(/^\s*\[/m)[0];
     const m = /^\s*project_doc_max_bytes\s*=\s*(\d+)/m.exec(t);
     if (m) return { value: Number(m[1]), from: 'config.toml project_doc_max_bytes' };
   } catch {}
@@ -86,44 +88,52 @@ function codexChains(ctx) {
   const out = [];
   const { value: max, from } = codexMaxBytes(ctx);
   if (!max) return out;
-  const agents = ctx.sources.filter((s) => s.kind === 'agents-md' && !s.importedFrom && s.scope === 'project' && s.bytes > 0);
+  // Codex looks at AGENTS.override.md, then AGENTS.md, in each directory from the project root down
+  // and takes the first that is a file, whatever its size. `.claude/AGENTS.md` is read by Claude
+  // Code, not by Codex, and nobody starts Codex inside `.claude/`, so it is left out.
+  const agents = ctx.sources.filter((s) => s.kind === 'agents-md' && !s.importedFrom && s.scope === 'project' && !s.display.split('/').includes('.claude'));
+  const dirOf = (s) => (path.dirname(s.display) === '.' ? '' : path.dirname(s.display));
+  const blank = (s) => s.text.trim() === '';
   const byDir = new Map();
   for (const s of agents) {
-    const dir = path.dirname(s.display) === '.' ? '' : path.dirname(s.display);
-    const cur = byDir.get(dir);
-    if (!cur || (path.basename(s.display) === 'AGENTS.override.md' && path.basename(cur.display) !== 'AGENTS.override.md')) byDir.set(dir, s);
+    const cur = byDir.get(dirOf(s));
+    if (!cur || (path.basename(s.display) === 'AGENTS.override.md' && path.basename(cur.display) !== 'AGENTS.override.md')) byDir.set(dirOf(s), s);
   }
   const worst = new Map(); // src -> {sev, text, line}
-  for (const [dir] of byDir) {
-    const chainDirs = [''];
+  for (const [dir, s] of byDir) {
+    // The result for a file depends only on the files above it, so evaluate each file once, for
+    // the chain that ends at its own directory.
+    const chain = [''];
     if (dir) {
       const parts = dir.split('/');
-      for (let i = 1; i <= parts.length; i++) chainDirs.push(parts.slice(0, i).join('/'));
+      for (let i = 1; i <= parts.length; i++) chain.push(parts.slice(0, i).join('/'));
     }
     let remaining = max;
-    for (const s of chainDirs.map((d) => byDir.get(d)).filter(Boolean)) {
-      const where = dir || 'the project root';
-      if (remaining <= 0) {
-        worst.set(s, { sev: 'error', line: 1, text: `is past Codex's ${kib(max)} project AGENTS.md limit (${from}) for sessions started in ${where}: earlier files already use all of it, so Codex reads none of this file` });
-      } else if (s.bytes > remaining) {
-        const line = lineAtByteLimit({ lines: s.lines }, remaining) || 1;
-        if (worst.get(s)?.sev !== 'error') {
-          worst.set(s, { sev: 'warn', line, text: `exceeds Codex's ${kib(max)} project AGENTS.md limit (${from}) for sessions started in ${where}: Codex truncates it at ${kib(remaining)}, about line ${line}, so everything after that is never loaded` });
-        }
-      }
-      remaining -= s.bytes;
+    for (const above of chain.slice(0, -1).map((d) => byDir.get(d)).filter(Boolean)) {
+      if (!blank(above)) remaining -= above.bytes;
+    }
+    if (blank(s)) continue;
+    const where = dir ? `sessions started in ${dir}` : 'every session';
+    if (remaining <= 0) {
+      worst.set(s, { sev: 'error', line: 1, text: `is past Codex's ${kib(max)} project AGENTS.md limit (${from}) for ${where}: earlier files already use all of it, so Codex reads none of this file` });
+    } else if (s.bytes > remaining) {
+      const line = lineAtByteLimit({ lines: s.lines }, remaining) || 1;
+      worst.set(s, { sev: 'warn', line, text: `exceeds Codex's ${kib(max)} project AGENTS.md limit (${from}) for ${where}: Codex truncates it at ${kib(remaining)}, about line ${line}, so everything after that is never loaded` });
     }
   }
   for (const [s, w] of worst) {
     out.push(finding('budget', w.sev, s, w.line, `${kib(s.bytes)} file ${w.text}`, 'Shorten it, split instructions across nested directories, or raise project_doc_max_bytes in ~/.codex/config.toml.'));
   }
-  // override shadowing
+  // override shadowing (an empty override still wins: Codex picks the first candidate that is a file)
   for (const s of agents) {
     if (path.basename(s.display) !== 'AGENTS.md') continue;
-    const dir = path.dirname(s.display);
-    const sib = byDir.get(dir === '.' ? '' : dir);
+    const sib = byDir.get(dirOf(s));
     if (sib && sib !== s) {
-      out.push(finding('agents-not-loaded', 'warn', s, 1, 'AGENTS.override.md in the same directory takes precedence, and Codex reads only one file per directory, so this AGENTS.md is not loaded by Codex', 'Merge the two files or delete the override.'));
+      out.push(finding('agents-not-loaded', 'warn', s, 1,
+        blank(sib)
+          ? 'the empty AGENTS.override.md in the same directory hides this AGENTS.md: Codex reads only one file per directory, so it loads nothing from this directory'
+          : 'AGENTS.override.md in the same directory takes precedence, and Codex reads only one file per directory, so this AGENTS.md is not loaded by Codex',
+        blank(sib) ? 'Delete the empty override or put the instructions in it.' : 'Merge the two files or delete the override.'));
     }
   }
   return out;
