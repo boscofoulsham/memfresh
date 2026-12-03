@@ -165,6 +165,13 @@ test('M3: rules scoped to a file kind, tool, app or package do not contradict ge
   assert.deepEqual(bad(check(d).findings), []);
 });
 
+test('M3: prose-only scoping ("The worker uses Jest", "YAML files use 2 spaces") is enough', () => {
+  const a = repo({ 'CLAUDE.md': '- The dashboard uses Vitest.\n- The worker uses Jest.\n' });
+  assert.deepEqual(ids(check(a).findings, 'contradiction'), []);
+  const b = repo({ 'CLAUDE.md': '- Use tabs for indentation.\n- YAML files use 2-space indentation.\n' });
+  assert.deepEqual(ids(check(b).findings, 'contradiction'), []);
+});
+
 test('M3: unscoped general rules still contradict each other', () => {
   const d = repo({ 'CLAUDE.md': '- Use tabs for indentation.\n', 'AGENTS.md': '- Use 2 spaces for indentation.\n' });
   assert.equal(ids(check(d).findings, 'contradiction').length, 1);
