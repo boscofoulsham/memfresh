@@ -3,3 +3,4 @@ node_modules/
 .memfresh/
 coverage/
 .DS_Store
+!test/fixtures/*.tgz
