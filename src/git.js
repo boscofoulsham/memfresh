@@ -3,6 +3,10 @@ import path from 'node:path';
 import { posix } from './util.js';
 
 function run(cwd, args, input) {
+  // Node warns when a child process inherits both NO_COLOR and FORCE_COLOR; git needs neither.
+  const env = { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' };
+  delete env.NO_COLOR;
+  delete env.FORCE_COLOR;
   try {
     const out = execFileSync('git', ['-c', 'core.quotepath=false', ...args], {
       cwd,
@@ -11,7 +15,7 @@ function run(cwd, args, input) {
       stdio: ['pipe', 'pipe', 'pipe'],
       maxBuffer: 256 * 1024 * 1024,
       timeout: 60000,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' },
+      env,
     });
     return { ok: true, out };
   } catch (e) {
@@ -36,6 +40,15 @@ export class Git {
 
   rel(abs) {
     return this.top ? posix(path.relative(this.top, abs)) : null;
+  }
+
+  /** Root of the main worktree (all worktrees of a repo share one auto-memory directory). */
+  get mainRoot() {
+    if (!this.available) return null;
+    const r = run(this.top, ['rev-parse', '--git-common-dir']);
+    if (!r.ok) return this.top;
+    const common = path.resolve(this.top, r.out.trim());
+    return path.basename(common) === '.git' ? path.dirname(common) : this.top;
   }
 
   get shallow() {

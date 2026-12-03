@@ -47,7 +47,8 @@ export function renderText({ sources, findings, summary, notes }, { colour }) {
   const user = sources.length - project;
   lines.push(c(1, `memfresh: checked ${plural(sources.length, 'file')} (${project} project, ${user} user scope)`));
   lines.push('');
-  if (!findings.length) lines.push(c(32, 'No findings.'));
+  if (!sources.length) lines.push('No memory or instruction files found.');
+  else if (!findings.length) lines.push(c(32, 'No findings.'));
   let current;
   for (const f of findings) {
     if (f.file !== current) {

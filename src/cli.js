@@ -1,20 +1,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { fileURLToPath } from 'node:url';
 import { checkBudget } from './checks/budget.js';
 import { runChecks, summarise } from './checks/index.js';
 import { DEFAULT_CONFIG, buildContext } from './context.js';
 import { computeDiff, diffToJson, renderDiff } from './diff.js';
 import { discover } from './discover.js';
+import { Git } from './git.js';
 import { DEFAULT_MAX_IMPORT_DEPTH } from './imports.js';
 import { initCi, WORKFLOW, WORKFLOW_PATH } from './init.js';
 import { UserError, parseLimitFlags } from './limits.js';
 import { renderList, renderText, toJson, useColour } from './report.js';
 import { planSnapshot, writeSnapshot } from './snapshot.js';
+import { VERSION } from './version.js';
 
-const pkg = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8'));
-export const VERSION = pkg.version;
+export { VERSION };
 
 const shown = (cwd, p) => {
   const r = path.relative(cwd, p);
@@ -110,11 +110,33 @@ function loadConfig(root, file) {
   }
   const allowed = new Set([...Object.keys(DEFAULT_CONFIG), 'limits']);
   for (const k of Object.keys(j)) if (!allowed.has(k)) throw new UserError(`unknown key "${k}" in ${p}. Allowed: ${[...allowed].join(', ')}`);
+  validateConfig(j, p);
   return j;
 }
 
+const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
+
+function validateConfig(j, p) {
+  const bad = (m) => {
+    throw new UserError(`${p}: ${m}`);
+  };
+  if (typeof j !== 'object' || j === null || Array.isArray(j)) bad('the config must be a JSON object');
+  for (const k of ['staleDays', 'staleCommits']) if (k in j && !(isNum(j[k]) && j[k] >= 0)) bad(`"${k}" must be a number >= 0`);
+  if ('duplicateThreshold' in j && !(isNum(j.duplicateThreshold) && j.duplicateThreshold > 0 && j.duplicateThreshold <= 1)) bad('"duplicateThreshold" must be a number above 0 and at most 1');
+  if ('ignore' in j && !(Array.isArray(j.ignore) && j.ignore.every((x) => typeof x === 'string'))) bad('"ignore" must be an array of strings');
+  if ('limits' in j) {
+    if (typeof j.limits !== 'object' || j.limits === null || Array.isArray(j.limits)) bad('"limits" must be an object');
+    for (const [k, v] of Object.entries(j.limits)) if (!(v === null || (isNum(v) && v >= 0))) bad(`limit "${k}" must be a number >= 0 or null`);
+  }
+}
+
 function setup(command, v, cwd, env) {
-  const root = path.resolve(cwd, v.root || '.');
+  let root = path.resolve(cwd, v.root || '.');
+  if (!v.root) {
+    // Claude Code loads CLAUDE.md files from every ancestor, so default to the repository top.
+    const top = new Git(root).top;
+    if (top) root = top;
+  }
   if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) throw new UserError(`--root ${v.root || root} is not a directory`);
   if (v.user && v['no-user']) throw new UserError('--user and --no-user cannot be combined');
   const depthRaw = v['max-import-depth'];
@@ -165,6 +187,9 @@ export async function main(argv, io = {}) {
       return 0;
     }
     const colour = useColour(stdout, env) && !v.json;
+    if (command === 'check' && v['fail-on'] !== undefined && v['fail-on'] !== 'warn' && v['fail-on'] !== 'error') {
+      throw new UserError('--fail-on must be "warn" or "error"');
+    }
 
     if (command === 'init') {
       if (!v.ci) throw new UserError('nothing to do: use `memfresh init --ci`');
@@ -190,7 +215,6 @@ export async function main(argv, io = {}) {
       if (v.json) out(JSON.stringify(toJson({ version: VERSION, root: d.root, sources: d.sources, findings, summary, notes }), null, 2));
       else out(renderText({ sources: d.sources, findings, summary, notes }, { colour }));
       const fail = v['fail-on'];
-      if (fail !== undefined && fail !== 'warn' && fail !== 'error') throw new UserError('--fail-on must be "warn" or "error"');
       if (v.ci || fail !== undefined) {
         const threshold = fail === 'error' ? ['error'] : ['error', 'warn'];
         if (findings.some((f) => threshold.includes(f.severity))) return 1;

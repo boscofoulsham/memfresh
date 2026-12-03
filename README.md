@@ -26,8 +26,8 @@ memfresh: checked 6 files (4 project, 2 user scope)
      6  warn   contradiction     always/never rule conflict: "never use semicolons" (.cursor/rules/style.mdc:6) vs "always use semicolons" (CLAUDE.md:17)
         fix: Keep one of the two rules and delete or reword the other.
 AGENTS.md
-     1  info   agents-not-loaded Claude Code reads CLAUDE.md instead of AGENTS.md when both exist, and no CLAUDE.md imports this file, so these instructions are not loaded by Claude Code
-        fix: Add `@AGENTS.md` to the CLAUDE.md next to it, or set Claude Code's project-instructions mode to claude-md-and-agents-md.
+     1  info   agents-not-loaded Claude Code reads CLAUDE.md instead of AGENTS.md when a CLAUDE.md exists in the working directory or above it, and none of them imports this file, so these instructions are not loaded by Claude Code
+        fix: Add `@AGENTS.md` to a CLAUDE.md in the same directory (or one above), or set Claude Code's project-instructions mode to claude-md-and-agents-md.
      4  warn   contradiction     conflicting package manager: pnpm (AGENTS.md:4) vs npm (CLAUDE.md:6) (pnpm-lock.yaml is present, which is pnpm's lockfile)
         fix: Decide which is right, then update every file to say the same thing (ideally keep it in one file and import it).
      6  info   duplicate         "- Keep functions small and name them after what they do." also appears in CLAUDE.md:18
@@ -45,9 +45,9 @@ claude-memory:MEMORY.md  [user scope]
    201  error  budget            MEMORY.md has 230 lines / 17.3 KiB; Claude Code loads only the first 200 lines or 25.0 KiB, whichever comes first, so lines 201-230 are never loaded (cut by the 200-line limit)
         fix: Move detail into topic files and keep MEMORY.md to one line per entry (https://code.claude.com/docs/en/memory#how-it-works).
 services/billing/AGENTS.md
-     1  info   agents-not-loaded Claude Code reads CLAUDE.md instead of AGENTS.md when both exist, and no CLAUDE.md imports this file, so these instructions are not loaded by Claude Code
-        fix: Add `@AGENTS.md` to the CLAUDE.md next to it, or set Claude Code's project-instructions mode to claude-md-and-agents-md.
-   316  warn   budget            34.6 KiB file crosses Codex's 32.0 KiB combined AGENTS.md limit (documented default) at about line 316 for sessions started in services/billing; the Codex docs do not say whether a file that crosses the limit is cut or dropped, so treat the rest as at risk
+     1  info   agents-not-loaded Claude Code reads CLAUDE.md instead of AGENTS.md when a CLAUDE.md exists in the working directory or above it, and none of them imports this file, so these instructions are not loaded by Claude Code
+        fix: Add `@AGENTS.md` to a CLAUDE.md in the same directory (or one above), or set Claude Code's project-instructions mode to claude-md-and-agents-md.
+   316  warn   budget            34.6 KiB file exceeds Codex's 32.0 KiB project AGENTS.md limit (documented default) for sessions started in services/billing: Codex truncates it at 31.8 KiB, about line 316, so everything after that is never loaded
         fix: Shorten it, split instructions across nested directories, or raise project_doc_max_bytes in ~/.codex/config.toml.
 
 12 findings: 2 errors, 6 warnings, 4 info
@@ -103,7 +103,7 @@ Every command takes `--help` and `--version`.
 
 | Option | Applies to | Meaning |
 | --- | --- | --- |
-| `--root <dir>` | all | Project to check (default: current directory). |
+| `--root <dir>` | all | Project to check (default: the git top-level of the current directory, or the directory itself outside git). |
 | `--user` / `--no-user` | check, list, snapshot, diff | Include or skip user scope. By default whatever exists is included and labelled `[user scope]`. |
 | `--claude-memory-dir <dir>` | check, list, snapshot, diff | Claude Code auto-memory directory, overriding the derived path. Also the escape hatch if the derivation is wrong on your machine (see Limits). |
 | `--json` | check, list, snapshot, diff | Machine-readable output. `check --json` has `schemaVersion: 1` with `files`, `findings` (`id`, `severity`, `file`, `line`, `message`, `fix`, `related`), `summary` and `notes`. |
@@ -127,7 +127,7 @@ Colour is used only when stdout is a terminal; `NO_COLOR` turns it off, `FORCE_C
 | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` (root and nested), `~/.claude/CLAUDE.md`, `.claude/rules/**/*.md`, `~/.claude/rules/` | Claude Code | Verified against the [Claude Code memory docs](https://code.claude.com/docs/en/memory) (fetched 3 Dec 2026). |
 | `@path` imports inside the above and inside AGENTS.md | Claude Code | Verified (same page): relative to the importing file, code spans and fences skipped, four hops deep. The task spec said five; the docs say four, so four is the default and `--max-import-depth` changes it. |
 | Auto-memory: `~/.claude/projects/<project>/memory/MEMORY.md` plus topic files | Claude Code | Location, index and load limit verified (same page). The `<project>` name is derived as the git root path with every non-alphanumeric character turned into `-` (the [sessions docs](https://code.claude.com/docs/en/sessions) give that rule for transcript directories). **Not checked against a real `~/.claude/projects` here: there is none on the build machine.** Also honoured: `autoMemoryDirectory` in settings, `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_PROJECT_DIR_NAME`. |
-| `AGENTS.md`, `AGENTS.override.md` (root and nested), `~/.codex/AGENTS.md` | Codex (and Claude Code when no CLAUDE.md exists) | Verified against the [Codex AGENTS.md guide](https://developers.openai.com/codex/guides/agents-md) (fetched 3 Dec 2026; it redirects to learn.chatgpt.com). `CODEX_HOME` is honoured. |
+| `AGENTS.md`, `AGENTS.override.md` (root, nested, and `.claude/AGENTS.md`), `~/.codex/AGENTS.md` | Codex (and Claude Code when no CLAUDE.md exists) | Verified against the [Codex AGENTS.md guide](https://developers.openai.com/codex/guides/agents-md) (fetched 3 Dec 2026; it redirects to learn.chatgpt.com). `CODEX_HOME` is honoured. |
 | `~/.codex/memories/*.md` and `*.txt` | Codex memories | The format is not covered by the page I could read, so these are listed and scanned for secrets only. Database files there are ignored. |
 | `.cursor/rules/**/*.mdc` (`description`, `globs`, `alwaysApply`), `.cursorrules` | Cursor | **Unverified against Cursor's own docs** (see Limits). |
 | `GEMINI.md`, `.github/copilot-instructions.md`, `.windsurfrules`, `.clinerules` (file or directory) | Gemini CLI, Copilot, Windsurf, Cline | File names taken from the project spec, **not re-checked against each vendor's docs**. Only the checks that need no tool-specific knowledge apply. |
@@ -138,12 +138,12 @@ Colour is used only when stdout is a terminal; `NO_COLOR` turns it off, `FORCE_C
 | --- | --- | --- |
 | `missing-path` | warn | A backticked or obvious relative path (or link target) that does not exist. Also `globs`/`paths` frontmatter that matches no file. |
 | `stale-reference` | warn | A missing path that git history shows was deleted or renamed, with the commit and the new path when it was renamed (files and directories, followed through repeated renames). |
-| `missing-script` | error | `npm run X` / `pnpm X` / `yarn X` / `bun run X` where X is not in package.json (nearest package.json, root, `cd dir &&`, and workspace packages), `make X` with no such target, `just X` with no such recipe. |
+| `missing-script` | error / info | `npm run X` / `pnpm run X` / `bun run X` where X is not in package.json (nearest package.json, root, `cd dir &&`, and workspace packages), `make X` with no such target (pattern and catch-all rules and includes are honoured), `just X` with no such recipe: error. Bare `pnpm X` / `yarn X` / `yarn run X` that could be a dependency binary, or a script that exists only in another package.json: info. |
 | `contradiction` | warn (info across user and project scope) | Package manager (also against the lockfile and `packageManager`), test runner, indentation, quote style, formatter (also against what is configured), Node and Python versions (also against `.nvmrc`, `engines`, `.tool-versions`, `pyproject.toml`), and `always X` against `never X`. Both locations are reported. |
 | `duplicate` | info | The same instruction (normalised, similarity 0.9 or more) in different files. |
 | `budget` | error / warn / info | Parts of files the owning tool will not load. See below. |
-| `secret-like` | error | Obvious API keys, tokens, private key blocks, URL passwords. Always masked in output. |
-| `broken-import` | error / warn / info | `@path` that does not resolve (error), is deeper than the limit (warn), or loops (info). |
+| `secret-like` | error / warn | Provider-prefixed API keys and tokens and private key blocks are errors. Looser shapes (JWTs, URL passwords, `password = ...` assignments) are warnings, and local development hosts (`localhost`, `db`, `*.local` and similar) and `user:user@` URLs are skipped. Always masked in output. |
+| `broken-import` | error / warn / info | `@path` that does not resolve (error when written as an explicit path or at the start of a line, warn when it could be prose such as `@types/node`), deeper than the limit (warn), or loops (info). Imports that resolve outside the project are not read (info). |
 | `agents-not-loaded` | info (warn for override) | AGENTS.md beside a CLAUDE.md that does not import it (Claude Code reads CLAUDE.md instead, per its docs), or AGENTS.md shadowed by AGENTS.override.md (Codex reads one file per directory). |
 | `stale-age` | info | A memory file untouched for 90+ days while 10+ commits have changed the files it references. Uses the git commit date for tracked files and the file's mtime for untracked ones. |
 
@@ -156,17 +156,17 @@ Colour is used only when stdout is a terminal; `NO_COLOR` turns it off, `FORCE_C
 | `claude.file.bytes` | 4 MiB | "Claude Code skips a file over 4 MiB and loads none of it" (same page) |
 | `claude.file.recommended-lines` | 200 | "target under 200 lines per CLAUDE.md file". A recommendation, reported as info only |
 | `claude.ondemand.chars` | 40,000 | on-demand files (subdirectory CLAUDE.md, path-scoped rules) are cut to the start; 40,000 characters in 200K-context sessions, more on 1M-context models. Info only |
-| `codex.agents.bytes` | 32 KiB | `project_doc_max_bytes` default, combined size of the AGENTS.md chain from the root down ([guide](https://developers.openai.com/codex/guides/agents-md)). `project_doc_max_bytes` in `~/.codex/config.toml` is read and overrides it |
+| `codex.agents.bytes` | 32 KiB | `project_doc_max_bytes` default, combined size of the project AGENTS.md files from the root down ([guide](https://developers.openai.com/codex/guides/agents-md)); the global `~/.codex/AGENTS.md` is not part of this budget. `project_doc_max_bytes` in `~/.codex/config.toml` is read and overrides it |
 | `cursor.rule.lines`, `file.lines`, `file.bytes` | none | unverified or generic; opt in with `--limit` |
 
-For MEMORY.md the finding gives the first line that is never loaded. For Codex the guide does not say whether a file that crosses the limit is cut or dropped, so the crossing file is a warning ("at risk") and later files an error ("not loaded").
+For MEMORY.md the finding gives the first line that is never loaded. For Codex, following its open-source loader rather than the guide, files are read in order until the budget is spent: the file that crosses the limit is truncated at the remaining bytes (a warning, with the line), and any later file gets nothing (an error). Separators between files are not counted.
 
 ### Other commands
 
 - `memfresh list` prints every file found, who reads it, scope, bytes, lines, last modified (git commit date when tracked, else mtime) and whether it is over a known limit.
 - `memfresh snapshot` copies every discovered file, user scope and auto-memory included, into `.memfresh/snapshots/<timestamp>/files/` with a `manifest.json` (sha256, sizes, mtimes). `.memfresh/` carries its own `.gitignore` containing `*`. A snapshot never touches an earlier one. `--dry-run` lists what it would write.
 - `memfresh diff` shows unified diffs grouped by file. Tracked files use git history since `--since` (each commit listed; commits that look agent-authored, by author name, email or a `Co-Authored-By` / "Generated with" trailer, are marked and their added lines counted) plus uncommitted changes. Untracked files, such as auto-memory, are compared with a snapshot, so run `memfresh snapshot` now to have a baseline for later.
-- `memfresh init --ci` writes `.github/workflows/memfresh.yml` running `memfresh check --ci --no-user` with full git history. It refuses to overwrite an existing file unless you pass `--force`; `--dry-run` prints it.
+- `memfresh init --ci` writes `.github/workflows/memfresh.yml` running `npx --yes memfresh@<version> check --ci --no-user --fail-on warn` with full git history. The version is pinned to the one you ran; memfresh is not published to npm yet, so until it is, edit the step to install from wherever you host it. It refuses to overwrite an existing file unless you pass `--force`; `--dry-run` prints it.
 
 ## Configuration
 
@@ -202,6 +202,10 @@ I would rather you knew these than found them out.
 - **Scripts:** `pnpm X` and `yarn X` treat anything that is not a known built-in command as a script name; a plugin command I do not know could be flagged. Repos with no package.json, Makefile or justfile cannot be verified for those tools (a `make X` with no Makefile at all is reported).
 - **missing-command** (binaries such as `uv run`, `poetry run`) is not implemented; I could not make it precise enough.
 - **git:** `stale-reference` reads at most the last 20,000 commits and needs history; shallow clones (many CI checkouts) see less, so use `fetch-depth: 0`. Rename detection is git's own 50% similarity rule. `stale-age` is informational: commit dates in a fresh clone are real, but mtimes of untracked files are whatever the filesystem says.
+- **Dependency binaries.** `pnpm eslint`, `yarn tsc`, `bunx vitest` and similar run binaries, not scripts. memfresh checks `node_modules/.bin`, `dependencies` and `devDependencies` and reports unknowns as info, never as an error.
+- **Monorepo paths.** A path that does not exist at the root is also tried relative to the directory named in the nearest heading or earlier on the line, and a unique match elsewhere in the repo is reported as info, not a warning.
+- **Imports outside the project** (for example `~/` files in a project file) are not followed, so their content is not checked.
+- **Git worktrees** share one auto-memory directory (per the docs); memfresh looks for it under the main worktree's path too.
 - **Claude Code defaults can be changed by the user** (for example reading both CLAUDE.md and AGENTS.md); `agents-not-loaded` assumes the documented default and is info for that reason.
 - **Codex `fallback filenames` and per-session working directories** are not modelled; the chain is computed for a session started in each directory that has an AGENTS file.
 - **Windows** is untested (paths are normalised to forward slashes, but I could not run it).

@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { looksAgentAuthored } from './git.js';
 import { UserError } from './limits.js';
 import { listSnapshots, readSnapshot, snapshotKey } from './snapshot.js';
@@ -93,8 +94,16 @@ export function computeDiff(d, { since, now = Date.now() }) {
     files.push(entry);
   }
   if (baseline) {
+    const ranUser = d.sources.some((x) => x.scope === 'user');
     for (const rec of baseline.manifest.files) {
       if (seen.has(rec.key)) continue;
+      // Only call a file removed if it is really gone. A snapshot entry this run simply did not look
+      // at (for example user scope with --no-user) is "not checked", not "removed".
+      const stillThere = rec.abs ? fs.existsSync(rec.abs) : rec.scope === 'user' && !ranUser;
+      if (stillThere) {
+        notes.push(`${rec.path}: in the snapshot but not checked in this run (it still exists; check your --user/--no-user/--claude-memory-dir flags)`);
+        continue;
+      }
       const u = unifiedDiff(baseline.read(rec.key), '', `a/${rec.path}`, '/dev/null');
       files.push({ path: rec.path, scope: rec.scope, source: 'snapshot', commits: [], diff: u.text, status: 'removed', added: 0, removed: u.removed, agentAdded: 0 });
     }

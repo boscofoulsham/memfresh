@@ -35,6 +35,8 @@ export function pathCandidate(raw, { fromCodeSpan }) {
   if (t.startsWith('!')) return null;
   if (/[<>|;$=(),`"']/.test(t) && !/[{}]/.test(t)) return null;
   if (/\.\.\.|…|\$\{/.test(t)) return null;
+  // template placeholders such as YYYY-MM-DD-slug.md, NNNN-title.md, XXX
+  if (/(^|[-_/.])(YYYY|MM|DD|NNN+|XXX+|HHMMSS|TIMESTAMP|UUID)([-_/.]|$)/.test(t)) return null;
   t = t.replace(/(?::\d+(?::\d+)?|#L?\d+(?:-L?\d+)?)$/, '');
   if (/^\d+(\.\d+)*$/.test(t) || /^\d+\/\d+$/.test(t)) return null;
   const explicitRel = /^\.{1,2}\//.test(t);
@@ -126,7 +128,7 @@ function segmentCommand(seg) {
       const name = cleanName(tok);
       if (!validScript(name) || /\.\w{1,4}$/.test(name) && m[1] === 'bun') return null;
       if (m[1] === 'bun' && /[/]/.test(name)) return null;
-      return { tool: m[1], kind: 'script', name };
+      return { tool: m[1], kind: 'script', name, runForm: m[1] === 'yarn' };
     }
     return null;
   }
@@ -136,7 +138,8 @@ function segmentCommand(seg) {
   if (m && !m[2].startsWith('-')) {
     const name = cleanName(m[2]);
     const builtins = m[1] === 'pnpm' ? PNPM_BUILTINS : YARN_BUILTINS;
-    if (!builtins.has(name) && validScript(name) && !/\.\w{1,4}$/.test(name)) return { tool: m[1], kind: 'script', name };
+    // bare form: pnpm/yarn fall back to running a dependency's binary when no script has this name
+    if (!builtins.has(name) && validScript(name) && !/\.\w{1,4}$/.test(name)) return { tool: m[1], kind: 'script', name, bare: true };
     return null;
   }
   m = /^make\s+(.*)$/.exec(s);
@@ -204,14 +207,21 @@ export function scanCommands(src) {
 
 export function parseMakeTargets(text) {
   const targets = new Set();
+  const patterns = [];
   let hasInclude = false;
   for (const line of text.split(/\r?\n/)) {
-    if (/^-?include\s/.test(line)) hasInclude = true;
+    if (/^-?include\s/.test(line) || /^\$[({]/.test(line) || /\$\((eval|foreach)\b/.test(line)) hasInclude = true;
     if (/^\s/.test(line) || line.startsWith('#')) continue;
     const m = /^\.PHONY\s*:\s*(.*)$/.exec(line) || /^([^\s#:=][^:=]*?)\s*:(?![=:])/.exec(line);
-    if (m) for (const t of m[1].split(/\s+/)) if (t) targets.add(t);
+    if (m) {
+      for (const t of m[1].split(/\s+/)) {
+        if (!t) continue;
+        if (t.includes('%')) patterns.push(new RegExp(`^${t.split('%').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')}$`));
+        else targets.add(t);
+      }
+    }
   }
-  return { targets, hasInclude };
+  return { targets, patterns, hasInclude };
 }
 
 export function parseJustRecipes(text) {

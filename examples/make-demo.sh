@@ -12,6 +12,13 @@
 # Writes only inside <target-dir>, which must not already contain a "repo" directory.
 set -euo pipefail
 
+case "${1:-}" in
+  -h|--help)
+    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+esac
+
 target="${1:-}"
 kind="${2:-dirty}"
 if [ -z "$target" ] || { [ "$kind" != dirty ] && [ "$kind" != clean ]; }; then

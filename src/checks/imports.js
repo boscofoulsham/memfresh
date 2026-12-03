@@ -9,11 +9,15 @@ export function checkImports(ctx, maxDepth) {
     for (const imp of src.imports) {
       const shown = imp.resolved.startsWith(ctx.root) ? posix(path.relative(ctx.root, imp.resolved)) : imp.resolved;
       if (imp.status === 'missing') {
-        out.push(finding('broken-import', 'error', src, imp.line, `import \`${imp.raw}\` does not resolve (looked for ${shown})`,
+        const clear = /^(\.{1,2}\/|~\/|\/)/.test(imp.raw.slice(1)) || imp.atLineStart;
+        out.push(finding('broken-import', clear ? 'error' : 'warn', src, imp.line, `import \`${imp.raw}\` does not resolve (looked for ${shown})`,
           'Fix the path (relative paths resolve from the importing file) or delete the import.'));
       } else if (imp.status === 'too-deep') {
         out.push(finding('broken-import', 'warn', src, imp.line, `import \`${imp.raw}\` is more than ${maxDepth} hops deep, so Claude Code does not load it`,
           'Flatten the import chain or import this file from a shallower file.'));
+      } else if (imp.status === 'external') {
+        out.push(finding('broken-import', 'info', src, imp.line, `import \`${imp.raw}\` points outside the project; Claude Code asks for approval before loading it and memfresh does not read it`,
+          'Nothing to fix unless the import is unintended.'));
       } else if (imp.status === 'cycle') {
         out.push(finding('broken-import', 'info', src, imp.line, `import \`${imp.raw}\` points back into its own import chain`, 'Remove the circular import.'));
       }
@@ -39,11 +43,11 @@ export function checkAgentsNotLoaded(ctx) {
     if (src.scope !== 'project' || src.kind !== 'agents-md' || src.importedFrom || src.bytes === 0) continue;
     const dir = path.dirname(src.abs);
     // Claude Code uses AGENTS.md only when no CLAUDE.md exists in the working dir or above it.
-    const shadowed = claudeDirs.some((c) => dir === c || dir.startsWith(c + path.sep) || c.startsWith(dir + path.sep));
+    const shadowed = claudeDirs.some((c) => dir === c || dir.startsWith(c + path.sep));
     if (shadowed && !imported.has(src.realpath)) {
       out.push(finding('agents-not-loaded', 'info', src, 1,
-        'Claude Code reads CLAUDE.md instead of AGENTS.md when both exist, and no CLAUDE.md imports this file, so these instructions are not loaded by Claude Code',
-        'Add `@AGENTS.md` to the CLAUDE.md next to it, or set Claude Code\'s project-instructions mode to claude-md-and-agents-md.'));
+        'Claude Code reads CLAUDE.md instead of AGENTS.md when a CLAUDE.md exists in the working directory or above it, and none of them imports this file, so these instructions are not loaded by Claude Code',
+        'Add `@AGENTS.md` to a CLAUDE.md in the same directory (or one above), or set Claude Code\'s project-instructions mode to claude-md-and-agents-md.'));
     }
   }
   return out;

@@ -72,7 +72,7 @@ export function makeSource(abs, o) {
 }
 
 /** Where Claude Code's auto-memory lives for a project. See comment block above for the source. */
-export function claudeMemoryDir({ projectRoot, configDir, env, root }) {
+export function claudeMemoryDir({ projectRoot, configDir, env, root, extraRoots = [] }) {
   // Docs: `autoMemoryDirectory` in settings; CLAUDE_CODE_PROJECT_DIR_NAME with CLAUDE_CONFIG_DIR;
   // otherwise ~/.claude/projects/<project>/memory with <project> = path with non-alphanumerics -> '-'.
   const readSetting = (file) => {
@@ -94,7 +94,7 @@ export function claudeMemoryDir({ projectRoot, configDir, env, root }) {
     return { dir: path.join(configDir, 'projects', pinned, 'memory'), how: 'CLAUDE_CODE_PROJECT_DIR_NAME' };
   }
   const projects = path.join(configDir, 'projects');
-  for (const base of [...new Set([projectRoot, root])]) {
+  for (const base of [...new Set([projectRoot, ...extraRoots, root])]) {
     const enc = base.replace(/[^A-Za-z0-9]/g, '-');
     if (enc.length > 200) {
       // Docs: names over 200 chars are truncated and a hash appended; the hash is not documented.
@@ -218,7 +218,7 @@ export function discover(opts) {
   if (opts.claudeMemoryDir || wantUser) {
     memory = opts.claudeMemoryDir
       ? { dir: path.resolve(opts.claudeMemoryDir), how: '--claude-memory-dir' }
-      : claudeMemoryDir({ projectRoot, configDir, env: { ...env, HOME: home }, root });
+      : claudeMemoryDir({ projectRoot, configDir, env: { ...env, HOME: home }, root, extraRoots: [git.mainRoot].filter(Boolean) });
     if (isDir(memory.dir)) {
       for (const f of listFiles(memory.dir, ['.md'], 2)) {
         const rel = posix(path.relative(memory.dir, f));
@@ -227,6 +227,8 @@ export function discover(opts) {
       }
     } else if (opts.claudeMemoryDir) {
       notes.push(`--claude-memory-dir ${memory.dir} does not exist or is not a directory`);
+    } else if (isDir(path.join(configDir, 'projects'))) {
+      notes.push(`no Claude Code auto-memory found at ${displayPath(memory.dir, home)} (${memory.how}); pass --claude-memory-dir if it lives elsewhere`);
     }
   }
   if (opts.user === true && !userAdds.length && !(memory && isDir(memory.dir))) {
@@ -237,6 +239,7 @@ export function discover(opts) {
   const importable = sources.filter((s) => ['claude-md', 'claude-local', 'claude-rules', 'agents-md'].includes(s.kind));
   for (const s of importable) s.importCandidates = extractImports(s.lines, s.fence, s.bodyStart);
   const added = followImports(importable, {
+    root,
     maxDepth: maxImportDepth,
     home,
     known: byReal,

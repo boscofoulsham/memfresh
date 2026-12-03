@@ -47,6 +47,7 @@ export function writeSnapshot(d, plan, now = new Date()) {
     manifest.files.push({
       key,
       path: src.display,
+      abs: src.abs,
       scope: src.scope,
       kind: src.kind,
       bytes: src.bytes,

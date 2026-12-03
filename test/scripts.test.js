@@ -20,12 +20,13 @@ const TP = [
   ['npm run with a script flag', 'Run `npm run --silent smoke`.', 'smoke'],
   ['env prefix', 'Run `CI=1 npm run e2e`.', 'e2e'],
 ];
+const SOFT = new Set(['yarn run', 'bare pnpm script', 'bare yarn script']); // may be a dependency binary: info only
 for (const [name, md, script] of TP) {
   test(`missing-script TP: ${name}`, () => {
     const f = scripts(md);
     assert.equal(f.length, 1, JSON.stringify(f));
     assert.ok(f[0].message.includes(script));
-    assert.equal(f[0].severity, 'error');
+    assert.equal(f[0].severity, SOFT.has(name) ? 'info' : 'error');
   });
 }
 

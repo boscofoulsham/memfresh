@@ -68,8 +68,8 @@ function pmClaims(line) {
 
 const JS_RUNNERS = ['jest', 'vitest', 'mocha', 'node:test'];
 const PY_RUNNERS = ['pytest', 'unittest'];
-const RUN_RE = /(?:(?:npx|pnpm exec|pnpm dlx|yarn|bunx|npm exec --)\s+|^\s*(?:[$>]\s+)?|`)(jest|vitest|mocha|pytest)\b/gi;
-const RUN_PROSE = /\b(?:use|using|uses|run|runs|test runner(?: is|:)?|testing framework(?: is|:)?|tests? (?:with|using|via)|tests? (?:are|is) (?:written|run) (?:in|with|using))\s+(?:the\s+)?`?(jest|vitest|mocha|pytest|unittest|node:test)\b/gi;
+const RUN_RE = /(?:(?:npx|pnpm exec|pnpm dlx|yarn|bunx|npm exec --)\s+|^\s*(?:[$>]\s+)?|`)(jest|vitest|mocha|pytest)(?![\w-]|\.\w)/gi;
+const RUN_PROSE = /\b(?:use|using|uses|run|runs|test runner(?: is|:)?|testing framework(?: is|:)?|tests? (?:with|using|via)|tests? (?:are|is) (?:written|run) (?:in|with|using))\s+(?:the\s+)?`?(jest|vitest|mocha|pytest|unittest|node:test)(?![\w-]|\.\w)/gi;
 
 function testClaims(line) {
   if (SKIP_CONTEXT.test(line)) return [];
@@ -82,7 +82,7 @@ function testClaims(line) {
   add(RUN_RE);
   add(RUN_PROSE);
   if (/\bnode\s+--test\b/.test(line)) pos.add('node:test');
-  if (/\bpython3?\s+-m\s+unittest\b/.test(line)) pos.add('unittest');
+  if (/\bpython3?\s+-m\s+unittest(?![\w-]|\.\w)/.test(line)) pos.add('unittest');
   if (/\bnode:test\b/.test(line)) pos.add('node:test');
   for (const r of [...JS_RUNNERS, ...PY_RUNNERS]) {
     if (new RegExp(`\\b${NEG}\\s+(?:use\\s+|using\\s+)?\`?${r}\\b|,\\s*not\\s+\`?${r}\\b`, 'i').test(line)) neg.add(r);

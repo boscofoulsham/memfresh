@@ -135,10 +135,11 @@ test('imports are followed, reported, and their files are checked as sources', (
 });
 
 test('broken-import: missing target is an error, @mentions are ignored', () => {
-  const dir = project({ 'CLAUDE.md': 'Import @docs/gone.md and ping @alice, depend on @types/node, mail a@b.com.\n' });
+  const dir = project({ 'CLAUDE.md': '@docs/gone.md\nImport @docs/mid-line-gone.md and ping @alice, depend on @types/node, mail a@b.com.\n' });
   const f = ids(check(dir).findings, 'broken-import');
-  assert.equal(f.length, 1);
-  assert.equal(f[0].severity, 'error');
+  assert.equal(f.length, 2);
+  assert.equal(f[0].severity, 'error', 'an import on its own line is clearly an import');
+  assert.equal(f[1].severity, 'warn', 'a mid-sentence @path.ext is only probably one');
   assert.equal(f[0].line, 1);
   assert.match(f[0].message, /docs\/gone\.md/);
 });

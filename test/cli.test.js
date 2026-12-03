@@ -39,7 +39,7 @@ test('e2e: dirty demo reports every planted problem, exit 0 without --ci', () =>
     'duplicate', 'also appears in CLAUDE.md:18',
     'stale-age', '12 commits have touched',
     'lines 201-230 are never loaded',
-    "crosses Codex's 32.0 KiB combined AGENTS.md limit",
+    "exceeds Codex's 32.0 KiB project AGENTS.md limit",
   ]) assert.ok(out.includes(needle), `missing: ${needle}\n${out}`);
   assert.doesNotMatch(out, /\u001b/);
   assert.match(out, /\d+ findings: 2 errors, 6 warnings, 4 info\n?$/);

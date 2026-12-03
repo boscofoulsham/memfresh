@@ -29,7 +29,7 @@ export function extractImports(lines, fence, bodyStart = 0) {
       if (!/^[\w./~-]/.test(tok)) continue;
       const raw = tok;
       tok = tok.replace(/\\ /g, ' ');
-      out.push({ raw: `@${raw}`, token: tok, line: i + 1 });
+      out.push({ raw: `@${raw}`, token: tok, line: i + 1, atLineStart: text.trimStart().startsWith(`@${raw}`) });
     }
   }
   return out;
@@ -40,6 +40,11 @@ export function looksLikePath(token) {
   if (/^(\.{1,2}\/|~\/|\/)/.test(token)) return true;
   const last = token.split('/').pop();
   return KNOWN_EXT.has(extOf(last));
+}
+
+function isInside(abs, root) {
+  const rel = path.relative(root, abs);
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 
 export function resolveImport(token, fromFile, home) {
@@ -62,12 +67,16 @@ export function followImports(roots, o) {
     src.imports = src.imports || [];
     for (const imp of src.importCandidates || []) {
       const abs = resolveImport(imp.token, src.abs, o.home);
-      const entry = { raw: imp.raw, line: imp.line, resolved: abs, status: 'ok', depth: depth + 1 };
+      const entry = { raw: imp.raw, line: imp.line, atLineStart: imp.atLineStart, resolved: abs, status: 'ok', depth: depth + 1 };
       const exists = isFile(abs);
       if (!exists) {
         // Only report as broken when it plausibly was meant as a path.
         if (!looksLikePath(imp.token)) continue;
         entry.status = 'missing';
+      } else if (src.scope === 'project' && !isInside(abs, o.root)) {
+        // Claude Code asks for approval before loading imports outside the project, so memfresh does
+        // not read them (they could be any file on disk, including on an untrusted checkout).
+        entry.status = 'external';
       } else if (depth + 1 > o.maxDepth) {
         entry.status = 'too-deep';
       } else {

@@ -82,22 +82,34 @@ export function allWorkspaceScripts(ctx) {
   return ctx.cache.get('allScripts');
 }
 
-export function makeTargets(ctx) {
-  if (!ctx.cache.has('make')) {
+/**
+ * Make targets. With `dirRel` (from a preceding `cd dir &&`) only that directory's Makefile is used
+ * when it has one; otherwise every Makefile in the tree is merged.
+ */
+export function makeTargets(ctx, dirRel = null) {
+  const key = `make:${dirRel || ''}`;
+  if (!ctx.cache.has(key)) {
     const all = new Set();
+    const patterns = [];
     let found = false;
     let includes = false;
-    for (const f of ctx.files) {
-      if (/(^|\/)(Makefile|makefile|GNUmakefile)$/.test(f)) {
-        found = true;
-        const p = parseMakeTargets(fs.readFileSync(path.join(ctx.root, f), 'utf8'));
-        p.targets.forEach((t) => all.add(t));
-        includes ||= p.hasInclude;
-      }
+    const wanted = dirRel ? dirRel.replace(/^\.\//, '').replace(/\/$/, '') : null;
+    const pick = (f) => /(^|\/)(Makefile|makefile|GNUmakefile)$/.test(f);
+    let files = ctx.files.filter(pick);
+    if (wanted !== null) {
+      const here = files.filter((f) => f.slice(0, f.lastIndexOf('/') === -1 ? 0 : f.lastIndexOf('/')) === wanted);
+      if (here.length) files = here;
     }
-    ctx.cache.set('make', { found, targets: all, includes });
+    for (const f of files) {
+      found = true;
+      const p = parseMakeTargets(fs.readFileSync(path.join(ctx.root, f), 'utf8'));
+      p.targets.forEach((t) => all.add(t));
+      patterns.push(...p.patterns);
+      includes ||= p.hasInclude;
+    }
+    ctx.cache.set(key, { found, targets: all, patterns, includes, has: (n) => all.has(n) || patterns.some((r) => r.test(n)) });
   }
-  return ctx.cache.get('make');
+  return ctx.cache.get(key);
 }
 
 export function justRecipes(ctx) {

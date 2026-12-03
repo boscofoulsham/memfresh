@@ -71,9 +71,10 @@ test('budget: Codex chain over 32 KiB, per documented default; later files are n
   const byFile = Object.fromEntries(f.map((x) => [x.file, x]));
   assert.equal(byFile['AGENTS.md'].severity, 'warn');
   assert.equal(byFile['AGENTS.md'].line, Math.floor(32768 / 100) + 1);
+  assert.match(byFile['AGENTS.md'].message, /Codex truncates it at 32\.0 KiB/);
   assert.equal(byFile['a/AGENTS.md'].severity, 'error');
   assert.equal(byFile['b/AGENTS.md'].severity, 'error');
-  assert.match(byFile['a/AGENTS.md'].message, /not loaded/);
+  assert.match(byFile['a/AGENTS.md'].message, /reads none of this file/);
 });
 
 test('budget: Codex chain under the limit is clean; sibling dirs do not add up', () => {
@@ -93,14 +94,26 @@ test('budget: project_doc_max_bytes in config.toml and --limit take precedence o
   assert.equal(g.length, 0);
 });
 
-test('budget: user-level ~/.codex/AGENTS.md counts toward the chain', () => {
+test('budget: the global ~/.codex/AGENTS.md does NOT count toward project_doc_max_bytes (M5)', () => {
   const chunk = (n) => `${'y'.repeat(99)}\n`.repeat(n);
-  const home = project({ '.codex/AGENTS.md': chunk(300) });
-  const dir = project({ 'AGENTS.md': chunk(50) });
+  const home = project({ '.codex/AGENTS.md': chunk(600) }); // ~60 KB global file
+  const dir = project({ 'AGENTS.md': chunk(100) });
   const f = ids(check(dir, { user: true, home }).findings, 'budget');
-  assert.equal(f.length, 1);
-  assert.equal(f[0].file, 'AGENTS.md');
-  assert.equal(f[0].severity, 'warn');
+  assert.deepEqual(f, []);
+  // and a small global file does not move the cut line of an oversized project file
+  const home2 = project({ '.codex/AGENTS.md': chunk(5) });
+  const big = project({ 'AGENTS.md': chunk(340) });
+  const g = ids(check(big, { user: true, home: home2 }).findings, 'budget');
+  assert.equal(g.length, 1);
+  assert.equal(g[0].line, Math.floor(32768 / 100) + 1);
+});
+
+test('budget: separators are not counted (M5): files totalling exactly the limit are clean', () => {
+  const a = `${'y'.repeat(99)}\n`.repeat(160); // 16000
+  const b = `${'z'.repeat(99)}\n`.repeat(167); // 16700 -> 32700 <= 32768, but +2 per file must not matter either way
+  assert.equal(ids(check(project({ 'AGENTS.md': a, 'sub/AGENTS.md': b })).findings, 'budget').length, 0);
+  const exact = `${'y'.repeat(31)}\n`.repeat(1024); // exactly 32768 bytes
+  assert.equal(ids(check(project({ 'AGENTS.md': exact })).findings, 'budget').length, 0);
 });
 
 test('agents-not-loaded: AGENTS.override.md shadows AGENTS.md for Codex', () => {
@@ -172,10 +185,11 @@ const SECRETS = [
 ];
 for (const [name, secret] of SECRETS) {
   test(`secret-like TP: ${name} (masked in output)`, () => {
+    const weak = ['JWT', 'URL password', 'assignment'].includes(name);
     const f = ids(check(project({ 'CLAUDE.md': `# Notes\n\nCredentials: ${secret}\n` })).findings, 'secret-like');
     assert.equal(f.length, 1, JSON.stringify(f));
     assert.equal(f[0].line, 3);
-    assert.equal(f[0].severity, 'error');
+    assert.equal(f[0].severity, weak ? 'warn' : 'error');
     assert.ok(!f[0].message.includes(secret), 'must not echo the secret');
     assert.ok(!JSON.stringify(f[0]).includes(secret.slice(8)), 'only a short prefix may appear');
   });

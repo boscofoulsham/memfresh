@@ -75,43 +75,43 @@ export function checkBudget(ctx) {
   return out;
 }
 
-/** Codex concatenates one AGENTS file per directory from the root down, up to project_doc_max_bytes. */
+/**
+ * Codex reads one AGENTS file per directory from the project root down. Source of the behaviour
+ * (openai/codex, codex-rs/core/src/agents_md.rs, read 2026-12-03): `remaining` starts at
+ * project_doc_max_bytes and is reduced by each project file's length; the global ~/.codex file is
+ * NOT counted; separators are not counted; a file larger than `remaining` is truncated to it
+ * (data.truncate(remaining)); once `remaining` is 0 no further files are read.
+ */
 function codexChains(ctx) {
   const out = [];
   const { value: max, from } = codexMaxBytes(ctx);
   if (!max) return out;
-  const agents = ctx.sources.filter((s) => s.kind === 'agents-md' && !s.importedFrom && s.bytes > 0);
+  const agents = ctx.sources.filter((s) => s.kind === 'agents-md' && !s.importedFrom && s.scope === 'project' && s.bytes > 0);
   const byDir = new Map();
   for (const s of agents) {
-    const dir = s.scope === 'user' ? '~global' : path.dirname(s.display) === '.' ? '' : path.dirname(s.display);
+    const dir = path.dirname(s.display) === '.' ? '' : path.dirname(s.display);
     const cur = byDir.get(dir);
-    const isOverride = path.basename(s.display) === 'AGENTS.override.md';
-    if (!cur) byDir.set(dir, s);
-    else {
-      const curOverride = path.basename(cur.display) === 'AGENTS.override.md';
-      if (isOverride && !curOverride) byDir.set(dir, s);
-    }
+    if (!cur || (path.basename(s.display) === 'AGENTS.override.md' && path.basename(cur.display) !== 'AGENTS.override.md')) byDir.set(dir, s);
   }
-  const global = byDir.get('~global');
   const worst = new Map(); // src -> {sev, text, line}
   for (const [dir] of byDir) {
-    if (dir === '~global') continue;
     const chainDirs = [''];
     if (dir) {
       const parts = dir.split('/');
       for (let i = 1; i <= parts.length; i++) chainDirs.push(parts.slice(0, i).join('/'));
     }
-    const chain = [global, ...chainDirs.map((d) => byDir.get(d))].filter(Boolean);
-    let used = 0;
-    for (const s of chain) {
-      const before = used;
-      used += s.bytes + (before ? 2 : 0);
-      if (before >= max) {
-        worst.set(s, { sev: 'error', line: 1, text: `is past Codex's ${kib(max)} combined AGENTS.md limit (${from}) for sessions started in ${dir || 'the project root'}: earlier files already use ${kib(before)}, so this file is not loaded` });
-      } else if (used > max && worst.get(s)?.sev !== 'error') {
-        const line = lineAtByteLimit({ lines: s.lines }, max - before) || 1;
-        worst.set(s, { sev: 'warn', line, text: `crosses Codex's ${kib(max)} combined AGENTS.md limit (${from}) at about line ${line} for sessions started in ${dir || 'the project root'}; the Codex docs do not say whether a file that crosses the limit is cut or dropped, so treat the rest as at risk` });
+    let remaining = max;
+    for (const s of chainDirs.map((d) => byDir.get(d)).filter(Boolean)) {
+      const where = dir || 'the project root';
+      if (remaining <= 0) {
+        worst.set(s, { sev: 'error', line: 1, text: `is past Codex's ${kib(max)} project AGENTS.md limit (${from}) for sessions started in ${where}: earlier files already use all of it, so Codex reads none of this file` });
+      } else if (s.bytes > remaining) {
+        const line = lineAtByteLimit({ lines: s.lines }, remaining) || 1;
+        if (worst.get(s)?.sev !== 'error') {
+          worst.set(s, { sev: 'warn', line, text: `exceeds Codex's ${kib(max)} project AGENTS.md limit (${from}) for sessions started in ${where}: Codex truncates it at ${kib(remaining)}, about line ${line}, so everything after that is never loaded` });
+        }
       }
+      remaining -= s.bytes;
     }
   }
   for (const [s, w] of worst) {
@@ -119,7 +119,7 @@ function codexChains(ctx) {
   }
   // override shadowing
   for (const s of agents) {
-    if (path.basename(s.display) !== 'AGENTS.md' || s.scope !== 'project') continue;
+    if (path.basename(s.display) !== 'AGENTS.md') continue;
     const dir = path.dirname(s.display);
     const sib = byDir.get(dir === '.' ? '' : dir);
     if (sib && sib !== s) {
