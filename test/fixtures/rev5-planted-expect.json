@@ -1,0 +1,182 @@
+[
+ {
+  "id": "P1",
+  "project": "medusa_mono",
+  "file": "CLAUDE.md",
+  "ids": [
+   "missing-script"
+  ],
+  "desc": "yarn test:integration:modules missing (root has test)"
+ },
+ {
+  "id": "P2",
+  "project": "payload_cms",
+  "file": "CLAUDE.md",
+  "ids": [
+   "stale-reference"
+  ],
+  "desc": "renamed file referenced as current"
+ },
+ {
+  "id": "P3",
+  "project": "directus",
+  "file": "AGENTS.md",
+  "ids": [
+   "contradiction"
+  ],
+  "desc": "2-space indentation vs \"Prettier: tabs\" / useTabs"
+ },
+ {
+  "id": "P4",
+  "project": "directus",
+  "file": null,
+  "ids": [
+   "secret-like"
+  ],
+  "desc": "provider key in auto-memory"
+ },
+ {
+  "id": "P5",
+  "project": "excalidraw",
+  "file": ".cursorrules",
+  "ids": [
+   "contradiction"
+  ],
+  "desc": ".cursorrules says npm in a Yarn repo"
+ },
+ {
+  "id": "P6",
+  "project": "tldraw",
+  "file": null,
+  "ids": [
+   "budget"
+  ],
+  "desc": "MEMORY.md over 200 lines"
+ },
+ {
+  "id": "P7",
+  "project": "zed_rust",
+  "file": "AGENTS.md",
+  "ids": [
+   "missing-path"
+  ],
+  "desc": "missing path"
+ },
+ {
+  "id": "P8",
+  "project": "bun_api",
+  "file": "CLAUDE.md",
+  "ids": [
+   "missing-script"
+  ],
+  "desc": "bun run db:seed missing"
+ },
+ {
+  "id": "P9",
+  "project": "hono_workers",
+  "file": "CLAUDE.md",
+  "ids": [
+   "secret-like"
+  ],
+  "desc": "credential assignment"
+ },
+ {
+  "id": "P10",
+  "project": "trpc_t3",
+  "file": ".github/copilot-instructions.md",
+  "ids": [
+   "contradiction"
+  ],
+  "desc": "Tests use Jest vs Vitest"
+ },
+ {
+  "id": "P11",
+  "project": "drizzle_orm",
+  "file": "CLAUDE.md",
+  "ids": [
+   "contradiction"
+  ],
+  "desc": "Node 16 vs Node 18 or newer"
+ },
+ {
+  "id": "P12",
+  "project": "celery_orders",
+  "file": "CLAUDE.md",
+  "ids": [
+   "missing-script"
+  ],
+  "desc": "make target missing"
+ },
+ {
+  "id": "P13",
+  "project": "celery_orders",
+  "file": "AGENTS.md",
+  "ids": [
+   "contradiction"
+  ],
+  "desc": "Python 3.10 vs requires-python"
+ },
+ {
+  "id": "P14",
+  "project": "airflow_dags",
+  "file": "CLAUDE.md",
+  "ids": [
+   "stale-reference"
+  ],
+  "desc": "deleted file referenced as current"
+ },
+ {
+  "id": "P15",
+  "project": "dbt_analytics",
+  "file": "CLAUDE.md",
+  "ids": [
+   "broken-import"
+  ],
+  "desc": "broken @import"
+ },
+ {
+  "id": "P16",
+  "project": "ansible_collection",
+  "file": "CLAUDE.md",
+  "ids": [
+   "stale-reference"
+  ],
+  "desc": "renamed module (the verb touch) referenced as current"
+ },
+ {
+  "id": "P17",
+  "project": "helm_charts",
+  "file": "AGENTS.md",
+  "ids": [
+   "missing-script"
+  ],
+  "desc": "make package missing"
+ },
+ {
+  "id": "P18",
+  "project": "go_bazel",
+  "file": "AGENTS.md",
+  "ids": [
+   "contradiction"
+  ],
+  "desc": "4 spaces vs gofmt (tabs)"
+ },
+ {
+  "id": "P19",
+  "project": "ios_swift",
+  "file": "AGENTS.md",
+  "ids": [
+   "budget"
+  ],
+  "desc": "AGENTS.md over the Codex budget"
+ },
+ {
+  "id": "P20",
+  "project": "android_notes",
+  "file": ".github/copilot-instructions.md",
+  "ids": [
+   "contradiction"
+  ],
+  "desc": "Always use Gson vs Never use Gson"
+ }
+]

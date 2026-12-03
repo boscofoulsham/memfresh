@@ -53,7 +53,9 @@ export function makeSource(abs, o) {
     scope: o.scope,
     kind: o.kind,
     // AGENTS.override.md is Codex-only: Claude Code's docs list it (and AGENTS.local.md) as not read.
-    tools: o.kind === 'agents-md' && path.basename(abs) === 'AGENTS.override.md' ? ['Codex'] : TOOLS[o.kind] || [],
+    // So is the global ~/.codex/AGENTS.md: Claude Code reads AGENTS.md only in the working directory
+    // and the directories above it (https://code.claude.com/docs/en/memory).
+    tools: o.kind === 'agents-md' && (path.basename(abs) === 'AGENTS.override.md' || o.scope === 'user') ? ['Codex'] : TOOLS[o.kind] || [],
     text,
     lines,
     lineCount: lines.length,

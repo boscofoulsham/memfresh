@@ -55,7 +55,8 @@ export function checkScripts(ctx) {
         if (info.workspaces && allWorkspaceScripts(ctx).has(c.name)) continue;
         // pnpm X / yarn X / yarn run X fall back to dependency binaries, which is how most
         // pnpm and yarn instruction files are written.
-        const mayBeBin = c.bare || c.runForm;
+        // A name with a colon (`test:unit`, `db:seed`) is a script name by convention, not a binary.
+        const mayBeBin = (c.bare || c.runForm) && !c.name.includes(':');
         if (mayBeBin && isDependencyBin(ctx, dir, c.name)) continue;
         const elsewhere = allWorkspaceScripts(ctx).has(c.name);
         const soft = mayBeBin || elsewhere;

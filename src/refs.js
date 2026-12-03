@@ -4,7 +4,9 @@ import { KNOWN_EXT, PRODUCT_NAMES, extOf } from './util.js';
 // Line-level guards. Guard words are tested against the line with code spans blanked,
 // so a path like `docs/examples/x.md` does not suppress itself.
 const EXAMPLE_RE = /(\be\.g\.|\bi\.e\.|\bexamples?\b|\bfor instance\b|\bsuch as\b|\bsample\b|\bplaceholders?\b)/i;
-const CREATE_RE = /\b(creates?|creating|generates?|generated|outputs? (?:to|in|into)|writes? to|written to|will be (?:created|written|generated)|new file|mkdir|touch|saves? (?:to|in)|emits?|produces?|gitignored?|ignored?)\b/i;
+// `touch` is the shell command only when a path follows it (or a code span, blanked to spaces):
+// "the module most people touch: `x`" and "a PR that touches ..." are English.
+const CREATE_RE = /\b(creates?|creating|generates?|generated|outputs? (?:to|in|into)|writes? to|written to|will be (?:created|written|generated)|new file|mkdir|touch(?=\s+(?:-\w+\s+)*[\w.~$-]*(?:\/|\.\w)|\s{2})|saves? (?:to|in)|emits?|produces?|gitignored?|ignored?)\b/i;
 const NEG_CMD_RE = /\b(never|don'?t|do not|avoid|instead of|deprecated|removed|no longer|replaced|obsolete)\b/i;
 // For path mentions the net is wider: "there is no `package.json`", "without `x`", "doesn't exist".
 const NEG_RE = /\b(never|don'?t|do not|avoid|instead of|deprecated|removed|no longer|replaced|obsolete|there (?:is|are) no|no|without|not (?:a|an|any|have|use|using|needed|required)|(?:does|did|do|is|are)n'?t|isn'?t|lacks?)\b/i;
@@ -14,7 +16,9 @@ export const stripDirectives = (line) => line.replace(/<!--\s*memfresh-ignore[^>
 
 // A line that talks about the past ("renamed from `x`", "was in `x` before the split", "formerly
 // `x`", "in 2024"): its paths are history, not claims about the present.
-const HISTORY_RE = /\b(moved|renamed|migrated|formerly|previously|used to|was|were|split|merged|old|legacy|(?:19|20)\d\d)\b/i;
+// A bare year counts only after a preposition of time ("in 2024", "until 2024", "before 2024-05"):
+// "Since the 2024 rewrite, auth lives in `x`" is still a present-tense claim.
+const HISTORY_RE = /\b(moved|renamed|migrated|formerly|previously|used to|was|were|split|merged|old|older|legacy|dropped|retired|gone|deleted|became|superseded|in favou?r of|(?:in|until|till|before|during|by|as of|back in|up to)\s+(?:19|20)\d\d)\b/i;
 export const lineIsHistory = (line) => HISTORY_RE.test(blankSpans(stripDirectives(line)));
 
 export function lineIsGuarded(line) {
@@ -46,7 +50,8 @@ export function pathCandidate(raw, { fromCodeSpan }) {
   if (/[<>|;$=(),`"']/.test(t) && !/[{}]/.test(t)) return null;
   if (/\.\.\.|…|\$\{/.test(t)) return null;
   // template placeholders such as YYYY-MM-DD-slug.md, NNNN-title.md, XXX
-  if (/(^|[-_/.])(YYYY|MM|DD|NNN+|XXX+|HHMMSS|TIMESTAMP|UUID)([-_/.]|$)/.test(t)) return null;
+  // (also runs such as YYYYMMDD, YYYYMMDDHHMMSS and YYYYMMDDA-name.ts)
+  if (/(^|[-_/.])(?:YYYY|MM|DD|HH|SS|NNN+|XXX+|TIMESTAMP|UUID)+[A-Za-z]?(?=[-_/.]|$)/.test(t)) return null;
   t = t.replace(/(?::\d+(?::\d+)?|#L?\d+(?:-L?\d+)?)$/, '');
   if (/^\d+(\.\d+)*$/.test(t) || /^\d+\/\d+$/.test(t)) return null;
   const explicitRel = /^\.{1,2}\//.test(t);
@@ -143,7 +148,9 @@ function segmentCommand(seg) {
     }
     return null;
   }
-  m = /^(npm|pnpm|yarn)\s+(test|t)\b/.exec(s);
+  // `(?=\s|$)`, not `\b`: `\b` also matches before `:` and `-`, which made `pnpm test:unit` and
+  // `pnpm test-ci` look like plain `pnpm test`.
+  m = /^(npm|pnpm|yarn)\s+(test|t)(?=\s|$|[.,)]+$)/.exec(s);
   if (m) return { tool: m[1], kind: 'script', name: 'test' };
   m = /^(pnpm|yarn)\s+([^\s]+)/.exec(s);
   if (m && !m[2].startsWith('-')) {

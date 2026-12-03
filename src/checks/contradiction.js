@@ -21,6 +21,7 @@ const SKIP_CONTEXT = /\b(migrat\w*|switch\w*|moving|used to|previously|formerly|
 // spaces", "SQL keywords are upper case"). A rule that names one is scoped and never contradicts a
 // general rule.
 const KIND_WORDS = /\b(makefiles?|gnumakefiles?|dockerfiles?|yaml|yml|toml|json|jsonc|markdown|sql|shell|bash|zsh|sh|ini|xml|csv|proto|protobuf|graphql|terraform|hcl|nix|lua|cmake|gradle|ruby|erb|haml|scss|sass|svelte|vue|jsx|tsx|mdx|rst|tex|html)\b/gi;
+const PURPOSE_AFTER = /^\s+(?:parsing|parsers?|serialis\w*|serializ\w*|encoding|decoding|handling|responses?|payloads?|requests?|bodies|body|data|output|input)\b/i;
 // Words that, in "The X uses Y", name the whole project rather than a part of it.
 const GENERIC_SUBJECT = new Set(['project', 'repo', 'repository', 'codebase', 'code', 'tests', 'test', 'suite', 'monorepo', 'workspace', 'app', 'application', 'package', 'library', 'lib', 'source', 'team', 'we', 'it', 'this', 'that', 'default', 'rule', 'rules', 'build', 'ci', 'style', 'formatter', 'linter', 'repo’s']);
 const SUBJECT_NOUN = '(?:app|apps|package|packages|service|services|worker|workers|module|modules|crate|crates|library|plugin|extension|site|backend|frontend|dashboard|server|client|cli|sdk|api|lambda|function)';
@@ -31,7 +32,11 @@ function qualifierOf(line) {
   const plain = blankSpans(line).replace(/\b[\w-]+\.js\b/gi, ' ');
   for (const m of plain.matchAll(LANG_WORDS)) if (!isGoVerb(m, plain)) words.add(m[1].toLowerCase().replace('golang', 'go').replace(/^js$/, 'javascript').replace(/^ts$/, 'typescript'));
   for (const m of plain.matchAll(SCOPE_WORDS)) words.add(m[1].toLowerCase());
-  for (const m of plain.matchAll(KIND_WORDS)) words.add(`kind:${m[1].toLowerCase().replace(/^(gnu)?makefiles?$/, 'makefile').replace(/^yml$/, 'yaml').replace(/s$/, '')}`);
+  for (const m of plain.matchAll(KIND_WORDS)) {
+    // "Always use Gson for JSON parsing": a purpose ("for <kind> parsing"), not a rule about JSON files
+    if (/\bfor\s+(?:the\s+)?$/i.test(plain.slice(0, m.index)) && PURPOSE_AFTER.test(plain.slice(m.index + m[0].length))) continue;
+    words.add(`kind:${m[1].toLowerCase().replace(/^(gnu)?makefiles?$/, 'makefile').replace(/^yml$/, 'yaml').replace(/s$/, '')}`);
+  }
   const spans = codeSpans(line);
   for (const s of spans) {
     const t = s.text.trim();
@@ -175,6 +180,9 @@ const RUN_PROSE = /\b(?:use|using|uses|run|runs|test runner(?: is|:)?|testing fr
 // "Unit tests (Karma + Jasmine)", as written in tables
 const RUN_PAREN = /\btests?\s*\(\s*(?:the\s+)?(jest|vitest|mocha|pytest|unittest|karma|jasmine)\b/gi;
 
+// "`npm test` - Vitest unit tests", "`yarn test` (Jest, via Turbo)": the runner named right after the command
+const RUN_AFTER_CMD = /`(?:npm|pnpm|yarn|bun)(?:\s+run)?\s+test[^`]*`\s*(?:[-\u2013\u2014:]\s+|\(\s*)(?:the\s+)?(jest|vitest|mocha|pytest|karma|jasmine)(?![\w-]|\.\w)/gi;
+
 function testClaims(line) {
   if (SKIP_CONTEXT.test(line)) return [];
   const pos = new Set();
@@ -187,6 +195,7 @@ function testClaims(line) {
   add(RUN_RE);
   add(RUN_PROSE);
   add(RUN_PAREN);
+  add(RUN_AFTER_CMD);
   if (/\bnode\s+--test\b/.test(line)) pos.add('node:test');
   if (/\bpython3?\s+-m\s+unittest(?![\w-]|\.\w)/.test(line)) pos.add('unittest');
   if (/\bnode:test\b/.test(line)) pos.add('node:test');
@@ -207,8 +216,9 @@ function indentClaims(line) {
   for (const m of line.matchAll(/\b(\d+|one|two|three|four|five|six|eight)[\s-]*spaces?\b/gi)) {
     if (!negBefore(line, m.index) && /\b(indent\w*|format\w*|style|tabs?)\b/i.test(line)) pos.add(`spaces:${NUMBER_WORDS[m[1].toLowerCase()] ?? m[1]}`);
   }
-  for (const m of line.matchAll(/\btabs?\b/gi)) {
-    if (!/\b(indent\w*|spaces?)\b/i.test(line)) continue;
+  for (const m of line.matchAll(/(?<!\b(?:browser|editor|open|terminal|new|split)\s)\btabs?\b/gi)) {
+    // "Prettier: tabs, single quotes", "gofmt (tabs)": a formatter or style word is enough context
+    if (!/\b(indent\w*|spaces?|prettier|gofmt|biome|dprint|rustfmt|editorconfig|formatt\w*)\b/i.test(line)) continue;
     const trailingNeg = negBefore(line, m.index);
     if (trailingNeg) pos.add('spaces');
     else pos.add('tabs');
@@ -339,7 +349,7 @@ function readFileSyncSafe(abs) {
 function evidenceFor(ctx, group) {
   const key = `evidence:${group}`;
   if (ctx.cache.has(key)) return ctx.cache.get(key);
-  const ev = { lockfiles: [], packageManager: null, node: [], python: [], formatter: [] };
+  const ev = { lockfiles: [], packageManager: null, node: [], python: [], formatter: [], indent: null };
   const dirs = [];
   let cur = group;
   for (;;) {
@@ -401,6 +411,7 @@ function evidenceFor(ctx, group) {
       if (v) ev.python.push({ file: rel(d, '.python-version'), ver: v, label: `.python-version ${readFirstLine(abs(d, '.python-version'))}` });
     }
     const hasPrettier = ['.prettierrc', '.prettierrc.json', '.prettierrc.yml', '.prettierrc.yaml', '.prettierrc.js', '.prettierrc.cjs', '.prettierrc.mjs', 'prettier.config.js', 'prettier.config.mjs', 'prettier.config.cjs'].find((f) => exists(abs(d, f)));
+    if (!ev.indent) ev.indent = indentEvidence(ctx, d, rel, abs, pj);
     const hasBiome = ['biome.json', 'biome.jsonc'].find((f) => exists(abs(d, f)));
     if ((hasPrettier || hasBiome) && !ev.formatter.length) {
       const set = new Set();
@@ -411,6 +422,47 @@ function evidenceFor(ctx, group) {
   }
   ctx.cache.set(key, ev);
   return ev;
+}
+
+/**
+ * Indentation the tooling enforces: Prettier `useTabs`, Biome `indentStyle`, and `indent_style` in the
+ * `[*]` section of .editorconfig. Returns { file, style: 'tabs' | 'spaces' } or null.
+ * https://prettier.io/docs/options#tabs  https://biomejs.dev/reference/configuration/#formatterindentstyle
+ * https://spec.editorconfig.org/#supported-pairs
+ */
+function indentEvidence(ctx, d, rel, abs, pj) {
+  const fromBool = (file, v) => (v === true || v === 'true' ? { file, style: 'tabs' } : v === false || v === 'false' ? { file, style: 'spaces' } : null);
+  for (const f of ['.prettierrc', '.prettierrc.json', '.prettierrc.yml', '.prettierrc.yaml']) {
+    if (!exists(abs(d, f))) continue;
+    const text = readFileSyncSafe(abs(d, f));
+    let v;
+    try {
+      v = JSON.parse(text).useTabs;
+    } catch {
+      v = /^useTabs\s*:\s*(true|false)\b/m.exec(text)?.[1];
+    }
+    const e = fromBool(rel(d, f), v);
+    if (e) return e;
+  }
+  if (pj && pj.prettier && typeof pj.prettier === 'object') {
+    const e = fromBool(rel(d, 'package.json'), pj.prettier.useTabs);
+    if (e) return e;
+  }
+  for (const f of ['biome.json', 'biome.jsonc']) {
+    if (!exists(abs(d, f))) continue;
+    const m = /"indentStyle"\s*:\s*"(tab|space)"/.exec(readFileSyncSafe(abs(d, f)));
+    if (m) return { file: rel(d, f), style: m[1] === 'tab' ? 'tabs' : 'spaces' };
+  }
+  if (exists(abs(d, '.editorconfig'))) {
+    let inStar = true;
+    for (const l of readFileSyncSafe(abs(d, '.editorconfig')).split(/\r?\n/)) {
+      const sec = /^\s*\[(.*)\]\s*$/.exec(l);
+      if (sec) inStar = sec[1] === '*';
+      const m = inStar && /^\s*indent_style\s*=\s*(tab|space)\s*(?:[#;].*)?$/i.exec(l);
+      if (m) return { file: rel(d, '.editorconfig'), style: m[1].toLowerCase() === 'tab' ? 'tabs' : 'spaces' };
+    }
+  }
+  return null;
 }
 
 // ------------------------------------------------------------------ driver
@@ -448,8 +500,11 @@ export function checkContradictions(ctx) {
       if (!line.trim() || (!tableRow && /^\s*(#|\||>)/.test(line) && !/^\s*>\s*\S/.test(line))) continue;
       // Compound lines are judged clause by clause ("Unit tests use Vitest; they sit in `app/x.ts`").
       for (const clause of clausesOf(line)) {
-        const lineQual = mergeQuals(qualifierOf(clause), headings[i], ruleQual);
+        const fullQual = mergeQuals(qualifierOf(clause), headings[i], ruleQual);
         for (const det of LINE_DETECTORS) {
+          // "Unit tests use Vitest" and "Tests use Jest" are about the same thing: unit tests are what
+          // an unqualified "tests" rule means, so "unit" does not scope a test-runner claim.
+          const lineQual = det.id === 'test-runner' ? fullQual.split(',').filter((w) => w !== 'unit').join(',') : fullQual;
           if (inFence && !det.fenceOk) continue;
           if (tableRow && det.id !== 'test-runner') continue;
           for (const claim of det.fn(clause)) {
@@ -503,6 +558,16 @@ export function checkContradictions(ctx) {
         if (x !== y && conflict) { bad.add(claims[a]); bad.add(claims[b]); }
       }
       conflicting = firstPer([...bad], (c) => c.value);
+      // An unqualified project rule against what the formatter config enforces.
+      const ind = evidenceFor(ctx, group).indent;
+      if (!conflicting.length && ind) {
+        const off = claims.filter((c) => !c.qual && c.src.scope !== 'user' && (c.value === 'tabs') !== (ind.style === 'tabs'));
+        if (off.length) {
+          conflicting = firstPer(off, (c) => c.value);
+          note = ` (${ind.file} sets ${ind.style === 'tabs' ? 'tabs' : 'spaces'})`;
+          evidence.push({ file: ind.file });
+        }
+      }
     } else {
       const values = new Set(claims.map((c) => c.value));
       if (values.size > 1) conflicting = firstPer(claims, (c) => c.value);
@@ -536,12 +601,19 @@ export function checkContradictions(ctx) {
     if (!conflicting.length) continue;
     const crossScope = new Set(conflicting.map((c) => c.src.scope)).size > 1;
     const first = conflicting[0];
-    const desc = conflicting.map((c) => (det.id === 'always-never' ? `"${c.polarity} ${c.value}" (${loc(c)})` : `${c.value} (${loc(c)})`)).join(' vs ');
+    // Two claims from one line ("Node 18 or newer; CI runs Node 20") agree with each other: show them
+    // together, so the message does not say they conflict.
+    const byLoc = new Map();
+    for (const c of conflicting) {
+      const label = det.id === 'always-never' ? `"${c.polarity} ${c.value}"` : c.value;
+      byLoc.set(loc(c), [...(byLoc.get(loc(c)) || []), label]);
+    }
+    const desc = [...byLoc].map(([where, labels]) => `${labels.join(' / ')} (${where})`).join(' vs ');
     const topic = det.id === 'always-never' ? `${det.label} conflict` : `conflicting ${det.label}`;
     out.push(finding('contradiction', crossScope ? 'info' : 'warn', first.src, first.line,
       `${topic}: ${desc}${note}${crossScope ? ' [user scope vs project: the project may be meant to override]' : ''}`,
       det.id === 'always-never' ? 'Keep one of the two rules and delete or reword the other.' : 'Decide which is right, then update every file to say the same thing (ideally keep it in one file and import it).',
-      [...conflicting.slice(1).map((c) => ({ file: c.src.display, line: c.line })), ...evidence.map((e) => ({ file: e.file, line: null }))]));
+      [...new Map(conflicting.slice(1).map((c) => [loc(c), { file: c.src.display, line: c.line }])).entries()].filter(([where]) => where !== loc(first)).map(([, r]) => r).concat(evidence.map((e) => ({ file: e.file, line: null })))));
   }
   return out;
 }
