@@ -35,6 +35,9 @@ test('M1: gitignored output directories are still skipped, and a CLAUDE.md insid
   const shown = check(d).d.sources.map((s) => s.display);
   assert.ok(shown.includes('packages/a/src/build/CLAUDE.md'));
   assert.ok(!shown.includes('packages/a/dist/CLAUDE.md'));
+  // .gitignore decides, whatever the directory is called
+  const g = repo({ '.gitignore': 'generated/\nsrc/out/\n', 'generated/CLAUDE.md': '# x\n', 'src/out/AGENTS.md': '# y\n', 'CLAUDE.md': '# root\n' });
+  assert.deepEqual(check(g).d.sources.map((s) => s.display), ['CLAUDE.md']);
 });
 
 // ------------------------------------------------------------------ M2
