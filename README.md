@@ -37,7 +37,7 @@ CLAUDE.md
         fix: Re-read it against the code and update anything that has drifted.
      7  error  missing-script    `npm run lint:fix` refers to a script that is not in package.json
         fix: package.json has: lint. Use one of those or remove the line.
-    11  warn   stale-reference   `src/legacy/auth.ts` was renamed to `src/auth/login.ts` in f49c6ea (2025-04-02)
+    11  error  stale-reference   `src/legacy/auth.ts` was renamed to `src/auth/login.ts` in f49c6ea (2025-04-02)
         fix: Replace the reference with `src/auth/login.ts`.
     21  warn   contradiction     conflicting Node version: node 18 (CLAUDE.md:21) (engines.node >=20 in package.json)
         fix: Decide which is right, then update every file to say the same thing (ideally keep it in one file and import it).
@@ -50,7 +50,7 @@ services/billing/AGENTS.md
    316  warn   budget            34.6 KiB file exceeds Codex's 32.0 KiB project AGENTS.md limit (documented default) for sessions started in services/billing: Codex truncates it at 31.8 KiB, about line 316, so everything after that is never loaded
         fix: Shorten it, split instructions across nested directories, or raise project_doc_max_bytes in ~/.codex/config.toml.
 
-12 findings: 2 errors, 6 warnings, 4 info
+12 findings: 3 errors, 5 warnings, 4 info
 ```
 
 A demo with consistent files produces nothing (build it first with `bash examples/make-demo.sh /tmp/memfresh-demo-clean clean`):
@@ -107,8 +107,8 @@ Every command takes `--help` and `--version`.
 | `--user` / `--no-user` | check, list, snapshot, diff | Include or skip user scope. By default whatever exists is included and labelled `[user scope]`. |
 | `--claude-memory-dir <dir>` | check, list, snapshot, diff | Claude Code auto-memory directory, overriding the derived path. An explicit directory is read even with `--no-user` (and reported as user scope). Also the escape hatch if the derivation is wrong on your machine (see Limits). |
 | `--json` | check, list, snapshot, diff | Machine-readable output. `check --json` has `schemaVersion: 1` with `files`, `findings` (`id`, `severity`, `file`, `line`, `message`, `fix`, `related`), `summary` and `notes`. |
-| `--ci` | check | Exit 1 if there are findings at or above `--fail-on`. |
-| `--fail-on warn\|error` | check | Threshold for `--ci` (default `warn`; giving it implies `--ci`). Info findings never fail a build. |
+| `--ci` | check | Exit 1 if there are findings at or above `--fail-on` (default: errors only). |
+| `--fail-on warn\|error` | check | Threshold for `--ci` (default `error`; giving it implies `--ci`). `warn` is the strict mode. Info findings never fail a build. |
 | `--limit key=N\|off` | check, list | Override a load limit (see Configuration). Repeatable. |
 | `--max-import-depth <n>` | all discovery | `@import` depth, default 4. |
 | `--config <file>` | all discovery | JSON config; default `<root>/.memfresh.json` if present. |
@@ -139,7 +139,7 @@ Colour is used only when stdout is a terminal; `NO_COLOR` turns it off, `FORCE_C
 | id | severity | what it finds |
 | --- | --- | --- |
 | `missing-path` | warn | A backticked or obvious relative path (or link target) that does not exist. Also `globs`/`paths` frontmatter that matches no file. |
-| `stale-reference` | warn | A missing path that git history shows was deleted or renamed, with the commit and the new path when it was renamed (files and directories, followed through repeated renames). |
+| `stale-reference` | error | A missing path that git history shows was deleted or renamed, with the commit and the new path when it was renamed (files and directories, followed through repeated renames). |
 | `missing-script` | error / info | `npm run X` / `pnpm run X` / `bun run X` where X is not in package.json (nearest package.json, root, `cd dir &&`, and workspace packages), `make X` with no such target (pattern and catch-all rules and includes are honoured), `just X` with no such recipe: error. Bare `pnpm X` / `yarn X` / `yarn run X` that could be a dependency binary, or a script that exists only in another package.json: info. |
 | `contradiction` | warn (info across user and project scope) | Package manager (also against the lockfile and `packageManager`), test runner, indentation, quote style, formatter (also against what is configured), Node and Python versions (also against `.nvmrc`, `engines`, `.tool-versions`, `pyproject.toml`), and `always X` against `never X`. Both locations are reported. |
 | `duplicate` | info | The same instruction (normalised, similarity 0.9 or more) in different files. |
@@ -169,7 +169,7 @@ For MEMORY.md the finding gives the first line that is never loaded. For Codex, 
 - `memfresh list` prints every file found, who reads it, scope, bytes, lines, last modified (git commit date when tracked, else mtime) and whether it is over a known limit.
 - `memfresh snapshot` copies every discovered file, user scope and auto-memory included, into `.memfresh/snapshots/<timestamp>/files/` with a `manifest.json` (sha256, sizes, mtimes). `.memfresh/` carries its own `.gitignore` containing `*`. A snapshot never touches an earlier one. `--dry-run` lists what it would write.
 - `memfresh diff` shows unified diffs grouped by file. Tracked files use git history since `--since` (each commit listed; commits that look agent-authored, by author name, email or a `Co-Authored-By` / "Generated with" trailer, are marked and their added lines counted) plus uncommitted changes. Untracked files, such as auto-memory, are compared with a snapshot, so run `memfresh snapshot` now to have a baseline for later.
-- `memfresh init --ci` writes `.github/workflows/memfresh.yml` running `npx --yes memfresh@<version> check --ci --no-user --fail-on warn` with full git history. The version is pinned to the one you ran; memfresh is not published to npm yet, so until it is, edit the step to install from wherever you host it. It refuses to overwrite an existing file unless you pass `--force`; `--dry-run` prints it.
+- `memfresh init --ci` writes `.github/workflows/memfresh.yml` running `npx --yes memfresh@<version> check --ci --no-user --fail-on error` with full git history, so it fails only on near-certain problems (see Severity policy). The version is pinned to the one you ran; memfresh is not published to npm yet, so until it is, edit the step to install from wherever you host it. It refuses to overwrite an existing file unless you pass `--force`; `--dry-run` prints it.
 
 ## Configuration
 
@@ -185,9 +185,31 @@ Everything has a default. Optionally put a `.memfresh.json` in the project root 
 }
 ```
 
-- `ignore` entries are a check id, or `id:substring-of-file-path`.
+- `ignore` entries are a check id, or `id:path` where `path` is a substring of the file path or a path glob (anything with `*`, `?`, `[` or `{`; a pattern without a slash matches at any depth), for example `"missing-path:docs/**"` or `"contradiction:**/CLAUDE.md"`. `*` as the id matches every check.
 - `limits` take the same keys as `--limit` (`off` disables one). Unknown keys are an error rather than silently ignored.
-- Silence one line in a file with `<!-- memfresh-ignore -->` on it, `<!-- memfresh-ignore-next-line -->` above it, or add check ids (`<!-- memfresh-ignore missing-path, duplicate -->`).
+- Silence one line in a file with `<!-- memfresh-ignore -->` on it. A comment that stands alone on its line also covers the line below it, and `<!-- memfresh-ignore-next-line -->` always does. Add check ids to limit it (`<!-- memfresh-ignore missing-path, duplicate -->`).
+- Silence a whole file with `<!-- memfresh-ignore-file -->`, or `<!-- memfresh-ignore-file contradiction -->` for chosen checks.
+- A comment on either side of a two-location finding (a contradiction, a duplicate) silences it.
+
+### Severity policy
+
+`error` is reserved for near-certain problems: a missing `npm run` script, a missing `make` target in a Makefile memfresh could parse completely, a missing `just` recipe, an `@import` written as an explicit path (or at the start of a line) that does not exist, a MEMORY.md that Claude Code truncates (or a file over its 4 MiB limit), a later Codex AGENTS.md that gets no budget, provider-prefixed secrets and private keys, and a path that git history shows was deleted or renamed. Everything that depends on reading English (contradictions, path mentions in prose, duplicates, scoping) is `warn` or `info`. `--ci` fails on errors only; use `--fail-on warn` if you want warnings to fail too.
+
+## Measured false-positive rate and recall
+
+Four corpora of realistic, correct projects, all invented. They were written by me (two sets) and by two independent reviewers; the reviewers' files were used to find and fix false positives, so these numbers are a measure of the fixes, not of unseen repositories. Run with `memfresh --no-user` through the real CLI:
+
+| corpus | projects | errors | warnings | info |
+| --- | --- | --- | --- | --- |
+| mine, round 1 (pnpm, Sphinx, Rust, Go, Rails, Next.js, Django, Gradle, Bun, Laravel, Docusaurus, multi-tool, Phoenix, .NET, SvelteKit) | 15 | 0 | 0 | 1 |
+| mine, round 3 (Nx, Bazel, Unity C#, Flutter/Dart, Swift package, Haskell stack, Julia, R package, Ruby gem, Zig), written before running the tool and not adjusted | 10 | 0 | 0 | 0 |
+| reviewer 2 | 18 | 0 | 0 | 3 |
+| reviewer 3 | 16 | 0 | 0 | 3 |
+| **all** | **59** | **0** | **0** | **7** |
+
+Recall on the 23 problems the round-3 reviewer planted in his 16 projects (stale and renamed paths, missing scripts and targets, contradictions, truncated MEMORY.md, secrets, an over-budget AGENTS.md, a broken import, a typo path, a dead glob): **23 of 23 at warn or error** (the last miss, an always/never contradiction between a rule file titled `# Java` and a general line, was fixed by treating a lone title heading as a title rather than a scope). Expect lower recall on problems phrased in ways nobody has planted yet: the contradiction detectors only see wording they know. Two of the planted-set extras are real: warnings for topic files linked from an over-long MEMORY.md that do not exist.
+
+The test suite re-runs all four corpora and the planted set on every `npm test` (`test/corpus*.test.js`).
 
 ## How it works
 
@@ -204,6 +226,9 @@ I would rather you knew these than found them out.
 - **Scoped rules are not compared with general ones.** A line that names a file kind (`Makefile`, YAML, SQL), a language, a package (`pnpm -F @acme/worker test`, "the worker uses ...") or a path is scoped, and only conflicts with another line scoped the same way.
 - **Internal errors do not stop the run.** If a check throws on a file, that file gets an `internal-error` info finding, the check is re-run without it, and the rest of the report is produced. `--debug` (or `MEMFRESH_DEBUG=1`) prints the stack trace to stderr.
 - **Codex config:** `project_doc_max_bytes` is read from the top level of `~/.codex/config.toml` only (not from profile tables); a project-level `.codex/config.toml` is not read.
+- **Scoping trades recall for precision.** A rule under a heading that names a language, package or path (when the file has at least two such headings), a Cursor rule without globs that is not always-on, and anything that names a file kind or package is only compared with rules scoped the same way. A real conflict between a scoped and a general rule is therefore not reported.
+- **Build output is decided by `.gitignore`** when git is available; without git, `dist/`, `build/`, `out/`, `target/`, `vendor/` and `coverage/` are skipped only at the root or beside a project manifest. Nested git repositories and worktrees are not entered.
+- **A Makefile target named by a variable** (`$(LOCALBIN):`) is ignored; `$(eval ...)`, `$(foreach ...)` and `include` still stop memfresh from checking `make` targets, because they can define any name.
 - **Heuristics produce false positives and misses.** Claims are matched with regular expressions, not understanding. "Use Node 18 for the legacy service" in a general file may be flagged against `.nvmrc`; a contradiction phrased in a way I did not anticipate is missed. Contradictions between a root file and a nested one are deliberately not reported (nested files usually override). User scope versus project scope is reported as info only. Use the ignore comments for the odd false positive.
 - **Paths:** only prose and code spans are scanned for paths, not fenced blocks (they are usually sample output). Paths whose first directory is unknown are skipped, so `acme/widgets` is not mistaken for a missing path, but a typo in such a path is not caught. Lines containing "e.g.", "i.e.", "for instance", "such as", "example", "sample", "placeholder", "create", "generate", "output to/in/into", "writes to", "saves to", "mkdir", "touch", "gitignored", "ignore", "never", "don't", "do not", "avoid", "instead of", "deprecated", "removed", "no longer" and "replaced" are skipped. A mention such as `.test.ts` or `.module.css` (a file suffix) is not a path, `YYYY-MM-DD-slug.md`-style placeholders are skipped, and a bare `tests/` that exists somewhere below the root is accepted.
 - **Scripts:** `pnpm X` and `yarn X` treat anything that is not a known built-in command as a script name; a plugin command I do not know could be flagged. Repos with no package.json, Makefile or justfile cannot be verified for those tools (a `make X` with no Makefile at all is reported).

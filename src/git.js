@@ -65,6 +65,19 @@ export class Git {
     return this.cache.get('tracked');
   }
 
+  /**
+   * Files under `root` that git would consider (tracked or untracked, minus .gitignore), as
+   * root-relative posix paths; null when git is unavailable.
+   */
+  listFiles(root) {
+    if (!this.available) return null;
+    const prefix = this.rel(root);
+    const r = run(this.top, ['ls-files', '-co', '--exclude-standard', '-z', '--', prefix || '.']);
+    if (!r.ok) return null;
+    const cut = prefix ? `${prefix}/` : '';
+    return new Set(r.out.split('\0').filter((f) => f && !f.endsWith('/') && f.startsWith(cut)).map((f) => f.slice(cut.length)));
+  }
+
   isTracked(abs) {
     const r = this.rel(abs);
     return r !== null && this.tracked().has(r);

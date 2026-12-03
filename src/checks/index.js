@@ -1,4 +1,5 @@
 import { finding } from '../context.js';
+import { globToRegExp } from '../glob.js';
 import { ignoreDirectives } from '../text.js';
 import { checkBudget } from './budget.js';
 import { checkContradictions } from './contradiction.js';
@@ -14,6 +15,20 @@ export const CHECK_IDS = [
   'duplicate', 'budget', 'secret-like', 'broken-import', 'agents-not-loaded', 'internal-error',
 ];
 const SEV_ORDER = { error: 0, warn: 1, info: 2 };
+
+/**
+ * Config ignore rule: `id`, or `id:path` where path is a substring of the file path or, when it
+ * contains * ? [ or {, a glob (a pattern without a slash matches at any depth). `*` as the id
+ * matches every check.
+ */
+function ignoredByConfig(rule, f) {
+  const [id, ...rest] = rule.split(':');
+  if (id !== '*' && id !== f.id) return false;
+  if (!rest.length) return true;
+  const target = rest.join(':');
+  const file = f.file || '';
+  return /[*?[{]/.test(target) ? globToRegExp(target).test(file) : file.includes(target);
+}
 
 const CHECKS = [
   (ctx) => checkPaths(ctx), // must run first: it records referenced paths for stale-age
@@ -78,16 +93,20 @@ export function runChecks(ctx, { maxImportDepth = 4, onInternalError } = {}) {
       return [s.display, new Map()];
     }
   }));
-  findings = findings.filter((f) => {
-    const d = directives.get(f.file);
-    if (d && d.has(f.line)) {
-      const ids = d.get(f.line);
-      if (ids === null || ids.has(f.id)) return false;
+  // A directive on either side of a two-location finding (a contradiction, a duplicate) silences it.
+  const silenced = (file, line, id) => {
+    const d = directives.get(file);
+    if (!d) return false;
+    if (d.fileIds !== undefined && (d.fileIds === null || d.fileIds.has(id))) return true;
+    if (line && d.has(line)) {
+      const ids = d.get(line);
+      if (ids === null || ids.has(id)) return true;
     }
-    return !ctx.config.ignore.some((rule) => {
-      const [id, ...rest] = String(rule).split(':');
-      return id === f.id && (!rest.length || (f.file || '').includes(rest.join(':')));
-    });
+    return false;
+  };
+  findings = findings.filter((f) => {
+    if (silenced(f.file, f.line, f.id) || (f.related || []).some((r) => silenced(r.file, r.line, f.id))) return false;
+    return !ctx.config.ignore.some((rule) => ignoredByConfig(String(rule), f));
   });
   const key = (f) => [f.file === null ? 1 : 0, f.file, String(f.line ?? 0).padStart(8, '0'), SEV_ORDER[f.severity], f.id, f.message].join('\u0000');
   findings.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));

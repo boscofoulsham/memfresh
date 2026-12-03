@@ -139,8 +139,8 @@ export function checkPaths(ctx) {
         continue;
       }
       if (!anchored(ctx, src, cand, line)) continue;
-      // `.test.ts`, `.module.css`, `.native.tsx`: file-suffix naming conventions, not files.
-      if (/^(?:\.[A-Za-z0-9_-]+)+$/.test(cand.path) && KNOWN_EXT.has(extOf(cand.path))) continue;
+      // `.test.ts`, `_test.go`, `-spec.rb`, `.module.css`: file-suffix naming conventions, not files.
+      if (/^[._-][\w-]*(?:\.[\w-]+)*$/.test(cand.path) && KNOWN_EXT.has(extOf(cand.path))) continue;
       if (!cand.path.includes('/') && ctx.basenames.has(cand.path.split('/').pop())) continue;
       // A bare directory name (`tests/`) that exists nested somewhere is a generic reference.
       if (cand.isDir && !cand.path.includes('/') && ctx.files.some((f) => f.includes(`/${cand.path}/`))) continue;
@@ -179,7 +179,7 @@ export function checkPaths(ctx) {
     const st = staleInfo(ctx, src, cand);
     if (st) {
       const when = `in ${st.hash} (${st.date})`;
-      out.push(finding('stale-reference', 'warn', src, line,
+      out.push(finding('stale-reference', 'error', src, line,
         st.kind === 'renamed' ? `\`${shown}\` was renamed to \`${st.target}\` ${when}` : `\`${shown}\` was deleted ${when}`,
         st.kind === 'renamed' ? `Replace the reference with \`${st.target}\`.` : 'Remove the reference or point it at the replacement.'));
       continue;

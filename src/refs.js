@@ -5,7 +5,9 @@ import { KNOWN_EXT, PRODUCT_NAMES, extOf } from './util.js';
 // so a path like `docs/examples/x.md` does not suppress itself.
 const EXAMPLE_RE = /(\be\.g\.|\bi\.e\.|\bexamples?\b|\bfor instance\b|\bsuch as\b|\bsample\b|\bplaceholders?\b)/i;
 const CREATE_RE = /\b(creates?|creating|generates?|generated|outputs? (?:to|in|into)|writes? to|written to|will be (?:created|written|generated)|new file|mkdir|touch|saves? (?:to|in)|emits?|produces?|gitignored?|ignored?)\b/i;
-const NEG_RE = /\b(never|don'?t|do not|avoid|instead of|deprecated|removed|no longer|replaced|obsolete)\b/i;
+const NEG_CMD_RE = /\b(never|don'?t|do not|avoid|instead of|deprecated|removed|no longer|replaced|obsolete)\b/i;
+// For path mentions the net is wider: "there is no `package.json`", "without `x`", "doesn't exist".
+const NEG_RE = /\b(never|don'?t|do not|avoid|instead of|deprecated|removed|no longer|replaced|obsolete|there (?:is|are) no|no|without|not (?:a|an|any|have|use|using|needed|required)|(?:does|did|do|is|are)n'?t|isn'?t|lacks?)\b/i;
 
 export function lineIsGuarded(line) {
   const t = blankSpans(line);
@@ -54,7 +56,7 @@ export function pathCandidate(raw, { fromCodeSpan }) {
   if (!segs.every((s) => /^[\w.@+{},*?-]+$/.test(s))) return null;
   const hasKnownExt = KNOWN_EXT.has(ext);
   if (segs.length === 1) {
-    if (isGlob) return hasKnownExt || /^\*/.test(last) ? { path: bare, isDir: false, isGlob: true, explicitRel } : null;
+    if (isGlob) return hasKnownExt ? { path: bare, isDir: false, isGlob: true, explicitRel } : null;
     if (isDir) return fromCodeSpan ? { path: bare, isDir: true, isGlob, explicitRel } : null;
     if (!hasKnownExt || !fromCodeSpan) return null;
     return { path: bare, isDir: false, isGlob, explicitRel };
@@ -186,7 +188,7 @@ export function scanCommands(src) {
   for (let i = src.bodyStart; i < src.lines.length; i++) {
     const line = src.lines[i];
     if (EXAMPLE_RE.test(blankSpans(line)) && !src.fence[i]) continue;
-    if (NEG_RE.test(blankSpans(line)) && !src.fence[i]) continue;
+    if (NEG_CMD_RE.test(blankSpans(line)) && !src.fence[i]) continue;
     if (src.fence[i]) {
       if (/^ {0,3}[`~]{3,}/.test(line) || EXAMPLE_RE.test(line)) continue;
       for (const c of commandsInCode(line)) out.push({ ...c, line: i + 1 });
@@ -210,14 +212,17 @@ export function parseMakeTargets(text) {
   const patterns = [];
   let hasInclude = false;
   for (const line of text.split(/\r?\n/)) {
-    if (/^-?include\s/.test(line) || /^\$[({]/.test(line) || /\$\((eval|foreach)\b/.test(line)) hasInclude = true;
+    // `$(LOCALBIN):` (Kubebuilder, Operator SDK) is an ordinary rule whose target is a path held in
+    // a variable, not an include. Other leading `$(...)` lines, eval and foreach can define targets.
+    const varRule = /^\$[({][\w.-]+[)}][^:=]*:(?![=:])/.test(line);
+    if (/^-?include\s/.test(line) || (/^\$[({]/.test(line) && !varRule) || /\$\((eval|foreach)\b/.test(line)) hasInclude = true;
     if (/^\s/.test(line) || line.startsWith('#')) continue;
     const m = /^\.PHONY\s*:\s*(.*)$/.exec(line) || /^([^\s#:=][^:=]*?)\s*:(?![=:])/.exec(line);
     if (m) {
       for (const t of m[1].split(/\s+/)) {
         if (!t) continue;
         if (t.includes('%')) patterns.push(new RegExp(`^${t.split('%').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')}$`));
-        else targets.add(t);
+        else if (!t.includes('$')) targets.add(t);
       }
     }
   }

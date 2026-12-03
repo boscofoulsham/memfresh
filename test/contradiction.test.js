@@ -22,7 +22,7 @@ const CONFLICTS = [
   ['quotes: negated', 'Never use double quotes in code.', 'Prefer double quotes for strings.', 'quote style'],
   ['formatter', 'Format with `npx prettier --write .`.', 'Format with `biome format --write .`.', 'formatter'],
   ['node version: exact vs exact', 'Target Node 18.', 'Target Node 20.', 'Node version'],
-  ['node version: exact vs min', 'Requires Node 18.', 'Requires Node >= 20.', 'Node version'],
+  ['node version: exact vs min', 'Target Node 18.', 'Requires Node >= 20.', 'Node version'],
   ['node version: Node.js 20+ vs 18', 'We need Node.js 20+.', 'Runs on Node v18.', 'Node version'],
   ['python version', 'Use Python 3.9.', 'Requires Python 3.12.', 'Python version'],
   ['always/never', 'Always use semicolons.', 'Never use semicolons.', 'always/never'],
@@ -82,10 +82,10 @@ test('contradiction within one file is reported with both lines', () => {
 });
 
 test('claim line numbers survive frontmatter', () => {
-  const f = contra({ '.cursor/rules/a.mdc': '---\ndescription: x\n---\nUse 2 spaces for indentation.', 'AGENTS.md': 'Use 4 spaces for indentation.' });
+  const f = contra({ '.cursor/rules/a.mdc': '---\ndescription: x\nalwaysApply: true\n---\nUse 2 spaces for indentation.', 'AGENTS.md': 'Use 4 spaces for indentation.' });
   assert.equal(f.length, 1);
   assert.equal(f[0].file, '.cursor/rules/a.mdc');
-  assert.equal(f[0].line, 4);
+  assert.equal(f[0].line, 5);
 });
 
 test('nested directory configs are not compared with the root ones', () => {

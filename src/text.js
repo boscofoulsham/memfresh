@@ -36,7 +36,7 @@ export function parseFrontmatter(lines) {
       const v = kv[2].trim();
       if (v === '') data[current] = [];
       else if (v.startsWith('[') && v.endsWith(']')) {
-        data[current] = v.slice(1, -1).split(',').map((s) => unquote(s.trim())).filter(Boolean);
+        data[current] = splitFlow(v.slice(1, -1)).map((s) => unquote(s.trim())).filter(Boolean);
       } else data[current] = unquote(v);
       continue;
     }
@@ -47,6 +47,29 @@ export function parseFrontmatter(lines) {
     }
   }
   return { bodyStart: end + 1, data, keyLines };
+}
+
+/** Split a YAML flow sequence body on commas outside quotes, braces and brackets. */
+function splitFlow(body) {
+  const out = [];
+  let cur = '';
+  let quote = null;
+  let depth = 0;
+  for (const c of body) {
+    if (quote) {
+      if (c === quote) quote = null;
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === '{' || c === '[') depth++;
+    else if ((c === '}' || c === ']') && depth > 0) depth--;
+    else if (c === ',' && depth === 0) {
+      out.push(cur);
+      cur = '';
+      continue;
+    }
+    cur += c;
+  }
+  out.push(cur);
+  return out;
 }
 
 function unquote(s) {
@@ -141,9 +164,17 @@ export function normalise(line) {
     .trim();
 }
 
-/** Inline ignore directives: `<!-- memfresh-ignore [ids] -->` and `-next-line`. */
+/**
+ * Inline ignore directives, all optionally followed by check ids (no ids = every check):
+ *   <!-- memfresh-ignore [ids] -->            this line; and the next line too when the comment
+ *                                              stands alone on its line
+ *   <!-- memfresh-ignore-next-line [ids] -->  the next line
+ *   <!-- memfresh-ignore-file [ids] -->       every line of the file
+ * The returned Map is line number -> Set of ids (null = all). `map.fileIds` is the file-wide entry:
+ * undefined (none), null (all checks) or a Set of ids.
+ */
 export function ignoreDirectives(lines) {
-  /** @type {Map<number, Set<string> | null>} */
+  /** @type {Map<number, Set<string> | null> & { fileIds?: Set<string> | null }} */
   const map = new Map();
   const add = (line, ids) => {
     const prev = map.get(line);
@@ -152,11 +183,18 @@ export function ignoreDirectives(lines) {
     else map.set(line, new Set([...(prev ?? []), ...ids]));
   };
   lines.forEach((l, i) => {
-    const re = /<!--\s*memfresh-ignore(-next-line)?\s*([\w,\s-]*?)\s*-->/g;
+    const re = /<!--\s*memfresh-ignore(-next-line|-file)?\s*([\w,\s-]*?)\s*-->/g;
     let m;
     while ((m = re.exec(l))) {
       const ids = m[2] ? m[2].split(/[\s,]+/).filter(Boolean) : null;
-      add(m[1] ? i + 2 : i + 1, ids);
+      if (m[1] === '-file') {
+        if (map.fileIds === null) continue;
+        map.fileIds = ids ? new Set([...(map.fileIds ?? []), ...ids]) : null;
+      } else if (m[1]) add(i + 2, ids);
+      else {
+        add(i + 1, ids);
+        if (l.trim() === m[0]) add(i + 2, ids);
+      }
     }
   });
   return map;

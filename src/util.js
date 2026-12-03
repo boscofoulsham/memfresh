@@ -53,14 +53,19 @@ export function readText(p, maxBytes = 8 * 1024 * 1024) {
   return { text: fs.readFileSync(p, 'utf8'), bytes: st.size, mtimeMs: st.mtimeMs, truncated: false };
 }
 
-export const IGNORED_DIRS = new Set([
-  'node_modules', '.git', '.hg', '.svn', '.memfresh', 'dist', 'build', 'out', 'target', 'vendor',
-  '.venv', 'venv', '__pycache__', '.next', '.cache', 'coverage', '.tox', '.idea',
-]);
+// Directories that are skipped by name wherever they are: dependency and VCS folders.
+export const ALWAYS_SKIPPED = new Set(['node_modules', '.git', '.hg', '.svn', '.memfresh', '.venv', 'venv', '__pycache__', '.tox', '.idea', '.cache']);
+// Directories that are usually build output. Skipped by name only at the root or beside a project
+// manifest; elsewhere they are often real source folders (`src/core/build/`). When git is
+// available, .gitignore decides instead (see `Git.listFiles`).
+export const OUTPUT_DIRS = new Set(['dist', 'build', 'out', 'target', 'vendor', 'coverage', '.next']);
+export const IGNORED_DIRS = new Set([...ALWAYS_SKIPPED, ...OUTPUT_DIRS]);
+const MANIFESTS = ['package.json', 'Cargo.toml', 'pom.xml', 'go.mod', 'pyproject.toml', 'build.gradle', 'build.gradle.kts', 'composer.json', 'mix.exs', 'Gemfile'];
 
 /**
  * Walk a project tree, returning every file as a root-relative posix path.
- * Symlinked directories are not followed (avoids loops).
+ * Symlinked directories are not followed (avoids loops). Nested git repositories and worktrees
+ * (a directory holding its own `.git`) are not entered.
  */
 export function walk(root, { maxFiles = 100000, maxDepth = 20 } = {}) {
   const files = [];
@@ -74,10 +79,14 @@ export function walk(root, { maxFiles = 100000, maxDepth = 20 } = {}) {
       continue;
     }
     entries.sort((a, b) => (a.name < b.name ? -1 : 1));
+    const names = new Set(entries.map((e) => e.name));
+    const hasManifest = !rel || MANIFESTS.some((m) => names.has(m));
     for (const e of entries) {
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) {
-        if (IGNORED_DIRS.has(e.name) || r.endsWith('.claude/worktrees')) continue;
+        if (ALWAYS_SKIPPED.has(e.name) || r.endsWith('.claude/worktrees')) continue;
+        if (OUTPUT_DIRS.has(e.name) && hasManifest) continue;
+        if (fs.existsSync(path.join(root, r, '.git'))) continue;
         if (depth < maxDepth) stack.push([r, depth + 1]);
       } else if (e.isFile() || e.isSymbolicLink()) {
         files.push(r);

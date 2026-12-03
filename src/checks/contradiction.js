@@ -33,7 +33,10 @@ function qualifierOf(line) {
   const spans = codeSpans(line);
   for (const s of spans) {
     const t = s.text.trim();
-    if (/^[\w.@-]+\/[\w./*@-]*$/.test(t)) words.add(`path:${t}`);
+    if (/^[\w.@-]+\/[\w./*@-]*$/.test(t)) {
+      // an example after a colon or "e.g." says where something lives; it does not scope the rule
+      if (!/(?::|e\.g\.|for example|such as|see|like)\s*$/i.test(line.slice(0, s.start))) words.add(`path:${t}`);
+    }
     // a bare file name or extension: `Makefile`, `Dockerfile`, `*.sql`, `.yml`
     else if (/^(?:makefile|dockerfile|gnumakefile|justfile)$/i.test(t)) words.add(`kind:${t.toLowerCase()}`.replace('gnumakefile', 'makefile'));
     else if (/^\*?\.[a-z0-9]{1,6}$/i.test(t)) words.add(`kind:${t.replace(/^\*?\./, '').toLowerCase()}`);
@@ -49,6 +52,64 @@ function qualifierOf(line) {
   const noun = new RegExp(`\\b([\\w-]+)\\s+${SUBJECT_NOUN}\\b`, 'i').exec(plain);
   if (noun && !GENERIC_SUBJECT.has(noun[1].toLowerCase()) && !/^(?:the|our|a|an|this|each|every|all|any|your|that|these|those|per|and|or|of|in|for|to|new|existing|shared|other)$/i.test(noun[1])) words.add(`subject:${noun[1].toLowerCase()}`);
   return [...words].sort().join(',');
+}
+
+const mergeQuals = (...qs) => [...new Set(qs.flatMap((q) => (q ? q.split(',') : [])))].sort().join(',');
+
+/** Split a line into clauses at ";" and sentence ends, never inside a code span. */
+function clausesOf(line) {
+  const masked = line.replace(/`[^`]*`/g, (m) => 'x'.repeat(m.length));
+  const cuts = [];
+  for (const m of masked.matchAll(/;\s+|[.!?]\s+(?=[A-Z`])/g)) cuts.push(m.index + m[0].length);
+  if (!cuts.length) return [line];
+  const out = [];
+  let from = 0;
+  for (const c of [...cuts, line.length]) {
+    const part = line.slice(from, c).trim();
+    if (part) out.push(part);
+    from = c;
+  }
+  return out;
+}
+
+/** Qualifier of the headings above each line: a rule under "## Python" is a Python rule. */
+function headingQualifiers(src) {
+  const out = new Array(src.lines.length).fill('');
+  // A heading scopes the rules under it only when the file is partitioned by such headings (at
+  // least two different scoped headings: "## Python" and "## TypeScript"). A lone "# Java" title
+  // does not turn the whole file into a niche.
+  const distinct = new Set();
+  for (let i = src.bodyStart; i < src.lines.length; i++) {
+    const m = !src.fence[i] && /^#{1,6}\s+(.*?)\s*#*\s*$/.exec(src.lines[i]);
+    const q = m && qualifierOf(m[1]);
+    if (q) distinct.add(q);
+  }
+  if (distinct.size < 2) return out;
+  const stack = [];
+  for (let i = src.bodyStart; i < src.lines.length; i++) {
+    const m = !src.fence[i] && /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(src.lines[i]);
+    if (m) {
+      const level = m[1].length;
+      while (stack.length && stack[stack.length - 1].level >= level) stack.pop();
+      stack.push({ level, qual: qualifierOf(m[2]) });
+    }
+    out[i] = mergeQuals(...stack.map((h) => h.qual));
+  }
+  return out;
+}
+
+/**
+ * Cursor rules that are not always on (no globs, alwaysApply not true) apply only when the agent
+ * picks them from their description, or when invoked by hand. They are scoped: they get their own
+ * scope token plus whatever the description and file name say.
+ */
+function ruleQualifier(src) {
+  if (src.kind !== 'cursor-rule') return '';
+  const fm = src.frontmatter || {};
+  if (splitPatterns([].concat(fm.globs || [], fm.paths || [])).length) return '';
+  if (String(fm.alwaysApply).toLowerCase() === 'true') return '';
+  const stem = posix(src.display).split('/').pop().replace(/\.mdc$/, '');
+  return mergeQuals(`rule:${src.display}`, qualifierOf(`${fm.description || ''} ${stem.replace(/[-_]/g, ' ')}`));
 }
 
 function negBefore(text, idx) {
@@ -184,12 +245,15 @@ function formatterClaims(line) {
   return pos.size === 1 ? [{ value: [...pos][0] }] : [];
 }
 
-const AFTER_VERSION = String.raw`(\+|\s*(?:or (?:newer|higher|later|above)|and (?:up|above|newer|later)))?`;
+const AFTER_VERSION = String.raw`(?:\.(?:x|\*))?(?:\s+(?:LTS|\(LTS\)))?(\+|\s*(?:\(?or (?:newer|higher|later|above|greater|more recent)\)?|and (?:up|above|newer|later)|\u2192|\bLTS or (?:newer|later)))?`;
+// "minimum Node 20", "requires Node 20", "at least Node 20" are lower bounds even without "or later".
+const MIN_BEFORE = /(?:minimum|min\.?|at least|requires?|required|needs?|>=|\u2265)\s*(?:version\s+)?(?:of\s+)?$/i;
+const isMinBefore = (line, idx, end) => MIN_BEFORE.test(line.slice(Math.max(0, idx - 24), idx)) || (end !== undefined && /^\W*(?:is |are )?(?:required|needed|the minimum|at least)\b/i.test(line.slice(end)));
 function nodeClaims(line) {
   if (SKIP_CONTEXT.test(line) || /\bmatrix\b/i.test(line)) return [];
   const found = [];
   for (const m of line.matchAll(new RegExp(String.raw`\bnode(?:\.?js)?\s*(?:version\s*)?(>=|≥|v|@|=)?\s*(\d{1,2})(?:\.\d+)*${AFTER_VERSION}`, 'gi'))) {
-    const min = m[1] === '>=' || m[1] === '≥' || Boolean(m[3]);
+    const min = m[1] === '>=' || m[1] === '≥' || Boolean(m[3]) || isMinBefore(line, m.index, m.index + m[0].length);
     found.push({ value: `node ${min ? '>=' : ''}${m[2]}`, ver: { op: min ? 'min' : 'exact', n: [Number(m[2])] }, topic: 'node' });
   }
   return new Set(found.map((f) => f.value)).size === 1 ? [found[0]] : [];
@@ -198,7 +262,7 @@ function pythonClaims(line) {
   if (SKIP_CONTEXT.test(line) || /\bmatrix\b/i.test(line)) return [];
   const found = [];
   for (const m of line.matchAll(new RegExp(String.raw`\bpython\s*(>=|≥|v|=)?\s*(3)\.(\d{1,2})(?:\.\d+)*${AFTER_VERSION}`, 'gi'))) {
-    const min = m[1] === '>=' || m[1] === '≥' || Boolean(m[4]);
+    const min = m[1] === '>=' || m[1] === '≥' || Boolean(m[4]) || isMinBefore(line, m.index, m.index + m[0].length);
     found.push({ value: `python ${min ? '>=' : ''}3.${m[3]}`, ver: { op: min ? 'min' : 'exact', n: [3, Number(m[3])] }, topic: 'python' });
   }
   return new Set(found.map((f) => f.value)).size === 1 ? [found[0]] : [];
@@ -360,19 +424,25 @@ export function checkContradictions(ctx) {
     if (src.kind === 'codex-memory') continue;
     const group = groupOf(src);
     const scopeKey = scopeKeyOf(src);
+    const ruleQual = ruleQualifier(src);
+    const headings = headingQualifiers(src);
     for (let i = src.bodyStart; i < src.lines.length; i++) {
       const raw = src.lines[i];
       const inFence = src.fence[i];
       if (inFence && /^ {0,3}[`~]{3,}/.test(raw)) continue;
       const line = raw.replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '');
       if (!line.trim() || /^\s*(#|\||>)/.test(line) && !/^\s*>\s*\S/.test(line)) continue;
-      for (const det of LINE_DETECTORS) {
-        if (inFence && !det.fenceOk) continue;
-        for (const claim of det.fn(line)) {
-          const qual = [claim.eco, qualifierOf(line)].filter(Boolean).join(';');
-          const key = [det.id, claim.topic || '', group, scopeKey, qual, det.id === 'always-never' ? claim.value : ''].join('\u0000');
-          if (!topics.has(key)) topics.set(key, []);
-          topics.get(key).push({ ...claim, src, line: i + 1, det, group, qual });
+      // Compound lines are judged clause by clause ("Unit tests use Vitest; they sit in `app/x.ts`").
+      for (const clause of clausesOf(line)) {
+        const lineQual = mergeQuals(qualifierOf(clause), headings[i], ruleQual);
+        for (const det of LINE_DETECTORS) {
+          if (inFence && !det.fenceOk) continue;
+          for (const claim of det.fn(clause)) {
+            const qual = [claim.eco, lineQual].filter(Boolean).join(';');
+            const key = [det.id, claim.topic || '', group, scopeKey, qual, det.id === 'always-never' ? claim.value : ''].join('\u0000');
+            if (!topics.has(key)) topics.set(key, []);
+            topics.get(key).push({ ...claim, src, line: i + 1, det, group, qual });
+          }
         }
       }
     }

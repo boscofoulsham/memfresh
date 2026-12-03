@@ -42,21 +42,26 @@ test('e2e: dirty demo reports every planted problem, exit 0 without --ci', () =>
     "exceeds Codex's 32.0 KiB project AGENTS.md limit",
   ]) assert.ok(out.includes(needle), `missing: ${needle}\n${out}`);
   assert.doesNotMatch(out, /\u001b/);
-  assert.match(out, /\d+ findings: 2 errors, 6 warnings, 4 info\n?$/);
+  assert.match(out, /\d+ findings: 3 errors, 5 warnings, 4 info\n?$/);
 });
 
 test('e2e: exit codes with --ci and --fail-on', () => {
   assert.equal(run([...A(demo), '--ci']).code, 1);
   assert.equal(run([...A(demo), '--fail-on', 'error']).code, 1);
   assert.equal(run([...A(demo), '--fail-on', 'warn']).code, 1);
+  assert.equal(run([...A(demo), '--fail-on', 'error']).code, 1);
   assert.equal(run([...A(clean), '--ci']).code, 0);
   assert.equal(run([...A(clean), '--ci', '--fail-on', 'error']).code, 0);
 });
 
-test('--fail-on error ignores warnings', () => {
+test('--ci fails only on errors by default; --fail-on warn is the strict mode', () => {
   const dir = project({ 'CLAUDE.md': 'See `src/gone.ts` here.\n', 'src/a.ts': '' });
-  assert.equal(run(['--root', dir, '--no-user', '--ci']).code, 1);
+  assert.equal(run(['--root', dir, '--no-user']).code, 0);
+  assert.equal(run(['--root', dir, '--no-user', '--ci']).code, 0, 'a missing-path warning does not fail the default gate');
   assert.equal(run(['--root', dir, '--no-user', '--ci', '--fail-on', 'error']).code, 0);
+  assert.equal(run(['--root', dir, '--no-user', '--ci', '--fail-on', 'warn']).code, 1);
+  const bad = project({ 'package.json': '{"scripts":{}}', 'CLAUDE.md': 'Run `npm run nope`.\n' });
+  assert.equal(run(['--root', bad, '--no-user', '--ci']).code, 1, 'a missing script is an error');
 });
 
 test('e2e: clean demo has zero findings', () => {
@@ -152,7 +157,7 @@ test('list: table and JSON, budget flag, git dates', () => {
   assert.match(r.stdout, /claude-memory:MEMORY\.md\s+Claude Code auto-memory\s+user\s+\d+\s+230\s+\S+\s+OVER/);
   const j = json(['list', '--json', ...A(demo)]);
   assert.equal(j.schemaVersion, 1);
-  assert.deepEqual(Object.keys(j.files[0]), ['path', 'tools', 'scope', 'kind', 'bytes', 'lines', 'modified', 'modifiedFrom', 'overBudget', 'importedFrom']);
+  assert.deepEqual(Object.keys(j.files[0]), ['path', 'tools', 'scope', 'kind', 'bytes', 'lines', 'modified', 'modifiedFrom', 'overBudget', 'aliases', 'importedFrom']);
   assert.equal(j.files.find((f) => f.path === 'CLAUDE.md').modifiedFrom, 'git');
   assert.match(run(['list', '--root', project({}), '--no-user']).stdout, /No memory or instruction files found/);
 });

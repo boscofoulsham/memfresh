@@ -69,7 +69,7 @@ export function renderText({ sources, findings, summary, notes }, { colour }) {
 export function renderList(rows, { colour }) {
   const c = paint(colour);
   const head = ['FILE', 'READ BY', 'SCOPE', 'BYTES', 'LINES', 'MODIFIED', 'BUDGET'];
-  const body = rows.map((r) => [r.path, r.tools.join(', '), r.scope, String(r.bytes), String(r.lines), r.modified, r.overBudget ? 'OVER' : 'ok']);
+  const body = rows.map((r) => [r.aliases && r.aliases.length ? `${r.path} (also ${r.aliases.join(', ')})` : r.path, r.tools.join(', '), r.scope, String(r.bytes), String(r.lines), r.modified, r.overBudget ? 'OVER' : 'ok']);
   const widths = head.map((h, i) => Math.max(h.length, ...body.map((b) => b[i].length)));
   const fmt = (row) => row.map((cell, i) => (i === 3 || i === 4 ? cell.padStart(widths[i]) : cell.padEnd(widths[i]))).join('  ').trimEnd();
   return [c(1, fmt(head)), ...body.map(fmt)].join('\n');

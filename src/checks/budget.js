@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { finding } from '../context.js';
 
-const kib = (n) => `${(n / 1024).toFixed(1)} KiB`;
+const kib = (n) => (n < 1024 ? `${n} byte${n === 1 ? '' : 's'}` : `${(n / 1024).toFixed(1)} KiB`);
 
 /** Line number (1-based) whose end first exceeds `limit` bytes; null if the file fits. */
 export function lineAtByteLimit(src, limit) {

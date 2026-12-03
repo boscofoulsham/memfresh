@@ -64,7 +64,7 @@ Options:
   --claude-memory-dir <dir> Claude Code auto-memory directory (overrides the derived path)
   --json                    machine-readable output (schemaVersion 1)
   --ci                      exit 1 when there are findings at or above --fail-on
-  --fail-on warn|error      threshold for --ci (default: warn; implies --ci when given)
+  --fail-on warn|error      threshold for --ci (default: error; implies --ci when given)
   --limit key=N|off         override a load limit (repeatable; see README)
   --max-import-depth <n>    CLAUDE.md @import depth (default ${DEFAULT_MAX_IMPORT_DEPTH}, from the Claude Code docs)
   --config <file>           JSON config (default: <root>/.memfresh.json if present)
@@ -110,6 +110,7 @@ function loadConfig(root, file) {
   } catch (e) {
     throw new UserError(`cannot parse ${p}: ${e.message}`);
   }
+  if (!j || typeof j !== 'object' || Array.isArray(j)) throw new UserError(`${p}: the config must be a JSON object such as {"staleDays": 90}`);
   const allowed = new Set([...Object.keys(DEFAULT_CONFIG), 'limits']);
   for (const k of Object.keys(j)) if (!allowed.has(k)) throw new UserError(`unknown key "${k}" in ${p}. Allowed: ${[...allowed].join(', ')}`);
   validateConfig(j, p);
@@ -222,7 +223,7 @@ export async function main(argv, io = {}) {
       else out(renderText({ sources: d.sources, findings, summary, notes }, { colour }));
       const fail = v['fail-on'];
       if (v.ci || fail !== undefined) {
-        const threshold = fail === 'error' ? ['error'] : ['error', 'warn'];
+        const threshold = fail === 'warn' ? ['error', 'warn'] : ['error'];
         if (findings.some((f) => threshold.includes(f.severity))) return 1;
       }
       return 0;
@@ -234,7 +235,7 @@ export async function main(argv, io = {}) {
         const c = d.git.lastCommit(s.abs);
         const dirty = d.git.dirty().has(d.git.rel(s.abs));
         const modified = c && !dirty ? new Date(c.ts * 1000).toISOString().slice(0, 10) : new Date(s.mtimeMs).toISOString().slice(0, 10);
-        return { path: s.display, tools: s.tools, scope: s.scope, kind: s.kind, bytes: s.bytes, lines: s.lineCount, modified, modifiedFrom: c && !dirty ? 'git' : 'mtime', overBudget: over.has(s.display), importedFrom: s.importedFrom ? s.importedFrom.display : null };
+        return { path: s.display, tools: s.tools, scope: s.scope, kind: s.kind, bytes: s.bytes, lines: s.lineCount, modified, modifiedFrom: c && !dirty ? 'git' : 'mtime', overBudget: over.has(s.display), aliases: s.aliases, importedFrom: s.importedFrom ? s.importedFrom.display : null };
       });
       if (v.json) out(JSON.stringify({ schemaVersion: 1, tool: 'memfresh', version: VERSION, root: d.root, files: rows, notes: d.notes }, null, 2));
       else {

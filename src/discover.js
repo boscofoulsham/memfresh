@@ -37,7 +37,7 @@ const TOOLS = {
 /** @typedef {ReturnType<typeof makeSource>} Source */
 
 export function makeSource(abs, o) {
-  const { text, bytes, mtimeMs, truncated } = readText(abs);
+  const { text, bytes, mtimeMs, truncated } = readText(abs, 4 * 1024 * 1024);
   const lines = splitLines(text.replace(/^\uFEFF/, ''));
   if (lines.length && lines[lines.length - 1] === '') lines.pop();
   const fm = parseFrontmatter(lines);
@@ -143,7 +143,11 @@ export function discover(opts) {
   const git = new Git(root);
   const notes = [];
   if (git.note) notes.push(git.note);
-  const files = walk(root);
+  let files = walk(root);
+  // .gitignore decides what is build output (not a list of directory names), except for files
+  // that are ignored by convention but meant to be read, such as CLAUDE.local.md.
+  const listed = git.available ? git.listFiles(root) : null;
+  if (listed) files = files.filter((f) => listed.has(f) || f.endsWith('CLAUDE.local.md'));
   /** @type {Source[]} */
   const sources = [];
   const byReal = new Map();
@@ -155,6 +159,11 @@ export function discover(opts) {
     const prior = byReal.get(real);
     if (prior) {
       prior.aliases.push(o.display);
+      // CLAUDE.md that is a symlink to AGENTS.md: Claude Code reads the file through that name.
+      if (path.basename(o.display) === 'CLAUDE.md' && prior.kind === 'agents-md') {
+        prior.tools = [...prior.tools.filter((t) => !t.startsWith('Claude Code')), 'Claude Code (via the CLAUDE.md symlink)'];
+        prior.viaClaudeSymlink = true;
+      }
       return null;
     }
     let s;

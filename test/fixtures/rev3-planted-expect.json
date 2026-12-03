@@ -1,0 +1,163 @@
+[
+ {
+  "id": "P1",
+  "project": "astro_mono",
+  "file": "AGENTS.md",
+  "check": "stale-reference",
+  "desc": "renamed file static-build.ts -> generate.ts"
+ },
+ {
+  "id": "P2",
+  "project": "fastapi_fullstack",
+  "file": "CLAUDE.md",
+  "check": "stale-reference",
+  "desc": "renamed dir backend/app/api/routes/"
+ },
+ {
+  "id": "P3",
+  "project": "pydantic_lib",
+  "file": "AGENTS.md",
+  "check": "stale-reference",
+  "desc": "deleted pydantic/_internal/_generate_schema.py"
+ },
+ {
+  "id": "P4",
+  "project": "remix_app",
+  "file": "CLAUDE.md",
+  "check": "missing-script",
+  "desc": "npm run test:unit not defined"
+ },
+ {
+  "id": "P5",
+  "project": "sveltekit_app",
+  "file": "CLAUDE.md",
+  "check": "missing-script",
+  "desc": "pnpm run db:generate not defined"
+ },
+ {
+  "id": "P6",
+  "project": "tf_provider",
+  "file": "AGENTS.md",
+  "check": "missing-script",
+  "desc": "make docs (GNUmakefile has no docs target)"
+ },
+ {
+  "id": "P7",
+  "project": "k8s_operator",
+  "file": "CLAUDE.md",
+  "check": "missing-script",
+  "desc": "make bundle (no such target)"
+ },
+ {
+  "id": "P8",
+  "project": "rust_xtask",
+  "file": "AGENTS.md",
+  "check": "missing-script",
+  "desc": "just bench (no recipe)"
+ },
+ {
+  "id": "P9",
+  "project": "electron_app",
+  "file": "AGENTS.md",
+  "check": "contradiction",
+  "desc": "pnpm vs package-lock.json / npm in CLAUDE.md"
+ },
+ {
+  "id": "P10",
+  "project": "remix_app",
+  "file": ".cursor/rules/general.mdc",
+  "check": "contradiction",
+  "desc": "Jest vs Vitest"
+ },
+ {
+  "id": "P11",
+  "project": "expo_app",
+  "file": "CLAUDE.md",
+  "check": "contradiction",
+  "desc": "4 spaces vs 2-space"
+ },
+ {
+  "id": "P12",
+  "project": "tauri_app",
+  "file": "AGENTS.md",
+  "check": "contradiction",
+  "desc": "Node 18 vs .nvmrc 22 / CLAUDE Node 22"
+ },
+ {
+  "id": "P13",
+  "project": "rust_xtask",
+  "file": "claude-memory:MEMORY.md",
+  "check": "budget",
+  "desc": "MEMORY.md over 200 lines"
+ },
+ {
+  "id": "P14",
+  "project": "elixir_umbrella",
+  "file": "claude-memory:MEMORY.md",
+  "check": "budget",
+  "desc": "MEMORY.md over 25KB"
+ },
+ {
+  "id": "P15",
+  "project": "drf",
+  "file": "CLAUDE.local.md",
+  "check": "secret-like",
+  "desc": "GitHub PAT"
+ },
+ {
+  "id": "P16",
+  "project": "rust_xtask",
+  "file": "claude-memory:codegen.md",
+  "check": "secret-like",
+  "desc": "AWS access key id"
+ },
+ {
+  "id": "P17",
+  "project": "spring_boot",
+  "file": "AGENTS.md",
+  "check": "budget",
+  "desc": "AGENTS.md > 32 KiB (Codex)"
+ },
+ {
+  "id": "P18",
+  "project": "spring_boot",
+  "file": ".claude/rules/java.md",
+  "check": "contradiction",
+  "desc": "always vs never constructor injection"
+ },
+ {
+  "id": "P19",
+  "project": "deno_fresh",
+  "file": "CLAUDE.md",
+  "check": "broken-import",
+  "desc": "@docs/agent-guide.md missing"
+ },
+ {
+  "id": "P20",
+  "project": "laravel_app",
+  "file": "CLAUDE.md",
+  "check": "missing-path",
+  "desc": "BookingsController.php typo"
+ },
+ {
+  "id": "P21",
+  "project": "electron_app",
+  "file": ".cursor/rules/renderer.mdc",
+  "check": "missing-path",
+  "desc": "globs match nothing"
+ },
+ {
+  "id": "P22",
+  "project": "fastapi_fullstack",
+  "file": "backend/CLAUDE.md",
+  "check": "contradiction",
+  "desc": "Python 3.9 vs requires-python >=3.10"
+ },
+ {
+  "id": "P23",
+  "project": "elixir_umbrella",
+  "file": "claude-memory:seeds.md",
+  "check": "stale-reference",
+  "desc": "seeds.exs renamed (memory topic)"
+ }
+]

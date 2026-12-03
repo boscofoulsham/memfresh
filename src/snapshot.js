@@ -1,3 +1,4 @@
+import { UserError } from './limits.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -70,7 +71,13 @@ export function listSnapshots(root) {
 
 export function readSnapshot(root, name) {
   const dir = path.join(root, SNAP_DIR, name);
-  const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+    if (!manifest || !Array.isArray(manifest.files)) throw new Error('no files list');
+  } catch (e) {
+    throw new UserError(`snapshot ${name} has an unreadable manifest.json (${e.message}); delete ${path.join(SNAP_DIR, name)} or pick another snapshot with --since`);
+  }
   return { name, dir, manifest, read: (key) => fs.readFileSync(path.join(dir, 'files', key), 'utf8') };
 }
 
