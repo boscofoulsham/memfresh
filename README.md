@@ -2,6 +2,8 @@
 
 Check your coding agents' memory and instruction files (CLAUDE.md, AGENTS.md, Claude Code auto-memory, Cursor rules and friends) for stale facts, contradictions, duplicates and silent truncation, in one command.
 
+**Want to try it?** Follow the [Quick start](#quick-start-about-3-minutes).
+
 ## Why
 
 I run Claude Code and Codex on the same long-lived repo, and kept finding that one of them was following a convention we dropped months ago, or that the end of a memory file was never being loaded at all. Nobody can see either problem: the agent just behaves oddly. Other people have hit the same wall:
@@ -64,7 +66,85 @@ No findings.
 0 findings: 0 errors, 0 warnings, 0 info
 ```
 
+## Quick start (about 3 minutes)
+
+You need: [Node.js](https://nodejs.org/) 22 or later and [git](https://git-scm.com/downloads). No API key, no account and no Claude Code needed. memfresh runs on your machine and makes no network calls.
+
+### 1. Check your Node version
+
+```sh
+node --version
+```
+
+It should print `v22` or higher. If not, install the current LTS from [nodejs.org](https://nodejs.org/).
+
+### 2. Get the code and install it
+
+```sh
+git clone https://github.com/boscofoulsham/memfresh.git
+cd memfresh
+npm install
+npm install -g .
+```
+
+`npm install` fetches ESLint, which only the repo's own lint step uses. `npm install -g .` puts the `memfresh` command on your path. Check it:
+
+```sh
+memfresh --version
+```
+
+It should print `0.1.0`. No global installs allowed on your machine? Skip the last install command and run `node bin/memfresh.js` wherever this guide says `memfresh`.
+
+### 3. Build the demo project
+
+```sh
+bash examples/make-demo.sh /tmp/memfresh-demo
+```
+
+This writes a small invented project with a few deliberate memory-file problems. It touches nothing outside `/tmp/memfresh-demo`.
+
+### 4. Try it
+
+```sh
+memfresh --root /tmp/memfresh-demo/repo --claude-memory-dir /tmp/memfresh-demo/memory --no-user
+```
+
+The first lines of a real run:
+
+```text
+memfresh: checked 6 files (4 project, 2 user scope)
+
+.cursor/rules/style.mdc
+     5  warn   contradiction     conflicting indentation: spaces:2 (.cursor/rules/style.mdc:5) vs spaces:4 (AGENTS.md:5)
+        fix: Decide which is right, then update every file to say the same thing (ideally keep it in one file and import it).
+```
+
+The last line should read `12 findings: 2 errors, 6 warnings, 4 info`. The full output is in [Real output](#real-output).
+
+### 5. Run it on your own project
+
+```sh
+cd path/to/your-project
+memfresh
+```
+
+It finds your `CLAUDE.md`, `AGENTS.md`, Cursor rules and Claude Code auto-memory, and reports problems with a suggested fix for each. Add `--no-user` to skip files in your home directory. It never changes your files. See [Usage](#usage) for every option and [Configuration](#configuration) to silence a finding.
+
+### If something goes wrong
+
+| What you see | Fix |
+| --- | --- |
+| `memfresh: command not found` | The global install did not reach your path. Run `node bin/memfresh.js` from the repo folder instead, or fix your npm global bin directory. |
+| `EACCES` or a permissions error on `npm install -g .` | Run it with a user-owned npm prefix, or skip it and use `node bin/memfresh.js`. |
+| Syntax or module errors on start | Your Node is older than 22. Run `node --version` and upgrade. |
+| `/tmp/memfresh-demo/repo already exists; refusing to overwrite` | You built the demo before. Delete `/tmp/memfresh-demo` or pick another folder name. |
+| `memfresh: error: unknown command "..."` | Commands are `check`, `list`, `snapshot`, `diff` and `init`. Run `memfresh --help`. |
+| `memfresh: error: --root ... is not a directory` | The path after `--root` is wrong. Check it exists. |
+| `No memory or instruction files found.` | You are in a folder with no `CLAUDE.md`, `AGENTS.md` or similar. `cd` into a project that has one. |
+
 ## Quickstart
+
+The short version for people who know their way around npm. The steps above are the full walkthrough.
 
 ```sh
 npm install -g memfresh
@@ -72,14 +152,7 @@ cd your-project
 memfresh
 ```
 
-To see it work on the demo first (about two seconds):
-
-```sh
-bash "$(npm root -g)/memfresh/examples/make-demo.sh" /tmp/memfresh-demo
-memfresh --root /tmp/memfresh-demo/repo --claude-memory-dir /tmp/memfresh-demo/memory --no-user
-```
-
-**Try it before it's published.** memfresh is not on npm yet. From a checkout of this repo:
+memfresh is not on npm yet, so that command will not work until it is published. Until then, install from a checkout of this repo:
 
 ```sh
 npm pack                          # writes memfresh-0.1.0.tgz
@@ -87,7 +160,7 @@ npm install -g ./memfresh-0.1.0.tgz
 memfresh --help
 ```
 
-Needs Node 22 or later. git is optional but two checks (stale-reference, stale-age) and `diff` history need it. No other dependencies.
+git is optional but two checks (stale-reference, stale-age) and `diff` history need it. No other dependencies.
 
 ## Usage
 
